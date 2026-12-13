@@ -81,13 +81,14 @@ cwd = "{repo_root}"
 # loudly on an unknown `source_format` (6.4.3) rather than guess a path.
 
 # ---------------------------------------------------------------------------
-# Antigravity (Google's `agy` CLI and the Antigravity IDE)
+# Antigravity (Google's `agy` CLI, the Antigravity App, the standalone IDE)
 # ---------------------------------------------------------------------------
 # Captured as `antigravity-transcript-jsonl`: the per-conversation log at
-# `~/.gemini/{antigravity-cli,antigravity}/brain/{session_id}/.system_generated/logs/transcript_full.jsonl`.
-# That file is a log the harness writes ABOUT the conversation, not the state
-# it resumes FROM: `agy --conversation {session_id}` reads
-# `conversations/{session_id}.db`. Writing the transcript back would not make
-# the session resumable, so Antigravity is captured and searchable but NOT
-# reconstitutable, and is absent from this registry for the same reason as
-# Cursor.
+# `~/.gemini/{surface}/brain/{session_id}/.system_generated/logs/transcript_full.jsonl`,
+# where `{surface}` is `antigravity-cli` (CLI), `antigravity` (App) or
+# `antigravity-ide` (standalone IDE). That file is a log the harness writes
+# ABOUT the conversation; the conversation's own state is kept separately
+# (`~/.gemini/{surface}/conversations/{session_id}.db`, SQLite). Writing the
+# transcript back would not make the session resumable, so Antigravity is
+# captured and searchable but NOT reconstitutable, and is absent from this
+# registry for the same reason as Cursor.
