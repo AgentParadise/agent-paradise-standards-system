@@ -453,6 +453,12 @@ mod tests {
             err,
             RegistryError::UnknownSourceFormat("cursor-bubbles-v1".to_string())
         );
+        // Antigravity likewise: its transcript is a log, not resume state.
+        let err = reg.entry("antigravity-transcript-jsonl").unwrap_err();
+        assert_eq!(
+            err,
+            RegistryError::UnknownSourceFormat("antigravity-transcript-jsonl".to_string())
+        );
     }
 
     #[test]
