@@ -79,3 +79,18 @@ cwd = "{repo_root}"
 # resumed. Cursor sessions are captured and searchable, but NOT reconstitutable.
 # Absence from this registry is how a Reconstitutor learns that: it MUST fail
 # loudly on an unknown `source_format` (6.4.3) rather than guess a path.
+
+# ---------------------------------------------------------------------------
+# Antigravity (Google's `agy` CLI, the Antigravity App, the standalone IDE)
+# ---------------------------------------------------------------------------
+# Captured as `antigravity-transcript-jsonl`: the per-conversation log at
+# `~/.gemini/{surface}/brain/{session_id}/.system_generated/logs/transcript_full.jsonl`.
+# Observed for the CLI (`antigravity-cli`) and the App (`antigravity`). Google
+# documents the same `brain/{conversationId}` root for the standalone IDE
+# (`antigravity-ide`); it is captured wherever that file exists there, but no
+# IDE sample has been inspected. The transcript is a log the harness writes
+# ABOUT the conversation; on the observed surfaces the conversation's own
+# state is kept separately (`conversations/{session_id}.db`, SQLite). Writing the
+# transcript back would not make the session resumable, so Antigravity is
+# captured and searchable but NOT reconstitutable, and is absent from this
+# registry for the same reason as Cursor.
