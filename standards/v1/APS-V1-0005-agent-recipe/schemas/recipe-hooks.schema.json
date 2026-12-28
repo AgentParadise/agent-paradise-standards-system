@@ -87,11 +87,11 @@
               }
             },
             "paths": {
-              "description": "Repo-relative globs. Refused together with shell: a shell command can write any path.",
+              "description": "Globs relative to the workspace. Refused together with shell: a command can write any path.",
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "pattern": "^(?!\\.{1,2}(/|$))[^/]+(/(?!\\.{1,2}(/|$))[^/]+)*$"
               }
             }
           },

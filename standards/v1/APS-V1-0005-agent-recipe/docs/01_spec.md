@@ -22,10 +22,11 @@ This standard defines a **declarative, harness-neutral directory shape for an ag
 
 Until 0.3.0 this standard was the experiment `EXP-V1-0005`. Version 0.1.0 defined a recipe as a single YAML file. Version 0.2.0 superseded that with a **directory** shape, and version 0.3.0 kept that shape while renaming `agent` to `harness`, making `tools` an enforced allowlist, and restricting `from:` inheritance and `subagents` to narrowing only: a recipe is a directory containing a root manifest, one YAML file per agent, and optional shared assets. Those were breaking changes within the experimental lifecycle; field names and enum values are preserved where they carry over from the pi.recipes-inspired single-agent shape (see section 4 and [04-rationale-and-prior-art.md](./04-rationale-and-prior-art.md)), even though this standard is not compatible with pi.recipes itself.
 
-**Version 1.0.0 is the first official version.** It adds hooks (section 15), tool contracts (section 5.3) and the harness value `antigravity`. A valid 0.3.0 recipe is valid under 1.0.0 with four exceptions:
+**Version 1.0.0 is the first official version.** It adds hooks (section 15), tool contracts (section 5.3) and the harness value `antigravity`. A valid 0.3.0 recipe is valid under 1.0.0 with five exceptions:
 
 - a tool `command` that is a bare relative path (`bin/run`) or leaves the tool's directory is refused (section 5.2);
 - a symlink under `tools/` is refused (section 5.2);
+- `extra_paths` now applies to root entries only, as section 2.1 always said. The 0.3.0 loader also let it excuse a file inside `agents/`, `judges/`, `prompts/` or `evals/`;
 - a root entry named `hooks`, until now possible through `extra_paths`, has a fixed meaning (section 15);
 - a harness-agnostic agent can no longer name a tool that Antigravity has built in, such as `view_file`, unless the recipe ships it (section 4.6).
 
@@ -430,7 +431,7 @@ contract:
 
 - `{field}` in `argv` stands for an input. The fields used in `argv`, `input.required` and the keys of `input.properties` MUST be the same set, with at least one member. So there are no optional and no unused arguments.
 - An input MAY be the value of a fixed option (`--recipe={recipe}`) or a whole argument (`{commit}`). It MUST NOT be part of an option's name (`--{recipe}`).
-- Each input is a `string` with exactly one of `pattern` and `enum`. A `pattern` MUST match the whole value. It is a regular expression without look-around or backreferences, so that every implementation can check it in linear time.
+- Each input is a `string` with exactly one of `pattern` and `enum`. A `pattern` MUST match the whole value. It is a regular expression in the syntax of the Rust `regex` crate. That has no look-around and no backreferences, so it can be checked in linear time. Authors SHOULD keep to what most engines share: literals, character classes, groups, alternatives and repetition. An implementation with another engine MUST refuse a pattern it cannot read the same way.
 
 **What a caller MUST do.**
 
@@ -789,8 +790,8 @@ hooks:
 | `id` | YES | Unique in the file. Matches `[a-z][a-z0-9-]{0,62}`. |
 | `description` | NO | Informative only. |
 | `event` | YES | `session-start`, `pre-tool`, `post-tool` or `stop`. |
-| `match` | tool events | Required on `pre-tool` and `post-tool`, an error on the others. `tools` lists at least one of `read`, `write`, `edit`, `shell`, `mcp`. `paths` MAY list globs relative to the workspace, and is an error together with `shell`: a command can write any path. |
-| `run` | YES | `tool` names a `tools/<ref>/` with `protocol: subprocess` (`RECIPE_HOOK_TOOL_UNRESOLVED`). `args` MAY add fixed arguments. There is no field for a command line. |
+| `match` | tool events | Required on `pre-tool` and `post-tool`, an error on the others. `tools` lists at least one of `read`, `write`, `edit`, `shell`, `mcp`. `paths` MAY list globs relative to the workspace: no leading `/`, and no empty, `.` or `..` part, since such a glob could never match. It is an error together with `shell`: a command can write any path. |
+| `run` | YES | `tool` names a `tools/<ref>/` with `protocol: subprocess` (`RECIPE_HOOK_TOOL_UNRESOLVED`). It follows the same pattern as `id`. `args` MAY add fixed arguments. There is no field for a command line. |
 | `effect` | YES | See 15.2. |
 | `on_failure` | YES | What happens when the hook gives no verdict: it crashed, ran out of time, is missing, or answered with something else. `deny` refuses the tool call, and is allowed only with `effect: block`. `warn` lets the run go on and records the failure. |
 | `timeout_ms` | YES | 50 to 600000. |

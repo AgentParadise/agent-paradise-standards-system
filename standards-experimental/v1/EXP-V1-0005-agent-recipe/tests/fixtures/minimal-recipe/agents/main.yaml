@@ -1,0 +1,5 @@
+name: main
+harness: codex
+model:
+  name: openai/gpt-5-codex
+  effort: low

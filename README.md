@@ -103,7 +103,9 @@ agent-paradise-standards-system/
 │   └── APS-V1-0005-agent-recipe/     # Agent recipes with hooks and tool contracts (was EXP-V1-0005)
 └── standards-experimental/v1/
     ├── EXP-V1-0001-code-topology/    # Promoted to APS-V1-0001 (historical, slated for removal)
-    └── EXP-V1-0002-todo-tracker/     # TODO/FIXME tracking (incubating)
+    ├── EXP-V1-0002-todo-tracker/     # TODO/FIXME tracking (incubating)
+    ├── EXP-V1-0005-agent-recipe/     # Promoted to APS-V1-0005 (frozen)
+    └── EXP-V1-0006-workspace/        # Workspace (incubating)
 ```
 
 ## Package Types

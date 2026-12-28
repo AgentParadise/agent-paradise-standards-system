@@ -1442,6 +1442,16 @@ where
     }
 }
 
+/// As [`deserialize_rejecting_null`], for a list. Reading YAML by way of a
+/// `serde_yaml::Value` would otherwise turn `null` into an empty list.
+pub(crate) fn list_rejecting_null<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(deserialize_rejecting_null(deserializer)?.unwrap_or_default())
+}
+
 fn path_exists(path: &Path) -> Result<bool, RecipeLoadError> {
     path.try_exists().map_err(|source| RecipeLoadError::Io {
         path: path.to_path_buf(),
@@ -1596,21 +1606,17 @@ fn check_root_entries(path: &Path, manifest: &RecipeManifest) -> Result<(), Reci
     // shape is checkable. `tools/` and `skills/` are deliberately exempt: they
     // carry vendored package payloads of arbitrary shape, and policing them
     // would reject legitimate recipes rather than catch credentials.
-    check_structured_dir(&path.join(AGENTS_DIR), &declared, &["yaml", "yml"])?;
-    check_structured_dir(&path.join(JUDGES_DIR), &declared, &["yaml", "yml"])?;
-    check_structured_dir(&path.join(PROMPTS_DIR), &declared, &["md"])?;
-    check_evals_dir(&path.join(EVALS_DIR), &declared)?;
+    check_structured_dir(&path.join(AGENTS_DIR), &["yaml", "yml"])?;
+    check_structured_dir(&path.join(JUDGES_DIR), &["yaml", "yml"])?;
+    check_structured_dir(&path.join(PROMPTS_DIR), &["md"])?;
+    check_evals_dir(&path.join(EVALS_DIR))?;
     Ok(())
 }
 
 /// Reject any entry under a structured directory that is not a regular file
 /// with one of `extensions`. Nested subdirectories are rejected too: none of
 /// `agents/`, `judges/`, or `prompts/` defines a nested shape.
-fn check_structured_dir(
-    dir: &Path,
-    declared: &HashSet<&str>,
-    extensions: &[&str],
-) -> Result<(), RecipeLoadError> {
+fn check_structured_dir(dir: &Path, extensions: &[&str]) -> Result<(), RecipeLoadError> {
     let location = format!(
         "{}/",
         dir.file_name()
@@ -1623,9 +1629,6 @@ fn check_structured_dir(
     let mut offending: Vec<(String, PathBuf)> = Vec::new();
     for entry in read_dir_entries(dir)? {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if declared.contains(name.as_str()) {
-            continue;
-        }
         let entry_path = entry.path();
         let permitted = entry_path.is_file()
             && entry_path
@@ -1649,16 +1652,13 @@ fn check_structured_dir(
 
 /// `evals/` holds one directory per case, and each case holds exactly the two
 /// assets section 9.1 defines. Anything else in either tier is undeclared.
-fn check_evals_dir(dir: &Path, declared: &HashSet<&str>) -> Result<(), RecipeLoadError> {
+fn check_evals_dir(dir: &Path) -> Result<(), RecipeLoadError> {
     if !dir_exists(dir)? {
         return Ok(());
     }
     let mut offending: Vec<(String, PathBuf)> = Vec::new();
     for entry in read_dir_entries(dir)? {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if declared.contains(name.as_str()) {
-            continue;
-        }
         let case_dir = entry.path();
         if !case_dir.is_dir() {
             offending.push((name, case_dir));
@@ -1666,10 +1666,7 @@ fn check_evals_dir(dir: &Path, declared: &HashSet<&str>) -> Result<(), RecipeLoa
         }
         for asset in read_dir_entries(&case_dir)? {
             let asset_name = asset.file_name().to_string_lossy().into_owned();
-            if declared.contains(asset_name.as_str())
-                || asset_name == EVAL_INPUT_FILE
-                || asset_name == EVAL_EXPECTED_FILE
-            {
+            if asset_name == EVAL_INPUT_FILE || asset_name == EVAL_EXPECTED_FILE {
                 continue;
             }
             offending.push((asset_name, asset.path()));

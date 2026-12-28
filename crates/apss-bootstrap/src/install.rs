@@ -76,6 +76,11 @@ pub fn run(args: InstallArgs) -> i32 {
         eprintln!("\nFix configuration errors before installing.");
         return 1;
     }
+    for warning in diags.iter().filter(|d| {
+        d.code == apss_core::project_config_validation::error_codes::CF_EXPERIMENT_PROMOTED
+    }) {
+        eprintln!("{warning}");
+    }
 
     let project_root = config_path.parent().unwrap_or(Path::new("."));
     let resolved = resolution::resolve_single(project_config, config_path.clone());

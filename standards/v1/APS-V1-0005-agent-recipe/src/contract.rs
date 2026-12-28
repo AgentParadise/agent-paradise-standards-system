@@ -8,7 +8,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::schema::deserialize_rejecting_null;
+use crate::schema::{deserialize_rejecting_null, list_rejecting_null};
 
 /// Bounds of [`ToolContract::timeout_s`], inclusive.
 pub const TIMEOUT_S: std::ops::RangeInclusive<u32> = 1..=14_400;
@@ -142,6 +142,7 @@ pub struct OperationInput {
     #[serde(rename = "additionalProperties")]
     pub additional_properties: bool,
     /// Every property's name: no argument is optional.
+    #[serde(deserialize_with = "list_rejecting_null")]
     pub required: Vec<String>,
     /// The arguments by name.
     pub properties: BTreeMap<String, ToolInput>,
@@ -174,6 +175,7 @@ pub struct Operation {
     pub description: Option<String>,
     /// Arguments after the tool's `command` and `args`. `{field}` stands for
     /// an input.
+    #[serde(deserialize_with = "list_rejecting_null")]
     pub argv: Vec<String>,
     /// The inputs.
     pub input: OperationInput,
@@ -336,8 +338,10 @@ pub struct ToolContract {
     /// The time limit of one call, within [`TIMEOUT_S`].
     pub timeout_s: u32,
     /// At least one.
+    #[serde(deserialize_with = "list_rejecting_null")]
     pub operations: Vec<Operation>,
     /// At least one.
+    #[serde(deserialize_with = "list_rejecting_null")]
     pub exit_codes: Vec<ExitCode>,
 }
 

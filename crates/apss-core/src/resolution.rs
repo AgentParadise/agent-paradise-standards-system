@@ -98,24 +98,40 @@ pub struct ResolvedStandard {
 // Resolution Logic
 // ============================================================================
 
+/// Experiments that became official standards, with the ID they have now.
+///
+/// Meta-spec 2.3: a consumer that still declares the experiment gets the
+/// promoted standard and a warning, without editing its `apss.yaml` first.
+const PROMOTED_STANDARDS: &[(&str, &str)] = &[("EXP-V1-0005", "APS-V1-0005")];
+
+/// The official ID of a promoted experiment, or `None` if `id` is not one.
+pub fn promoted_standard_id(id: &str) -> Option<&'static str> {
+    PROMOTED_STANDARDS
+        .iter()
+        .find(|(experiment, _)| *experiment == id)
+        .map(|(_, official)| *official)
+}
+
+fn resolve_entry(slug: String, entry: StandardEntry) -> (String, ResolvedStandard) {
+    let id = promoted_standard_id(&entry.id).map_or(entry.id, str::to_string);
+    let resolved = ResolvedStandard {
+        crate_name: standard_id_to_crate_name(&id, &slug),
+        id,
+        slug: slug.clone(),
+        version_req: entry.version,
+        enabled: entry.enabled,
+        substandards: entry.substandards,
+        config: entry.config,
+    };
+    (slug, resolved)
+}
+
 /// Resolve a project configuration from a single `apss.yaml` (no cascading).
 pub fn resolve_single(config: ProjectConfig, source: PathBuf) -> ResolvedProjectConfig {
     let standards = config
         .standards
         .into_iter()
-        .map(|(slug, entry)| {
-            let crate_name = standard_id_to_crate_name(&entry.id, &slug);
-            let resolved = ResolvedStandard {
-                id: entry.id,
-                slug: slug.clone(),
-                version_req: entry.version,
-                enabled: entry.enabled,
-                substandards: entry.substandards,
-                config: entry.config,
-                crate_name,
-            };
-            (slug, resolved)
-        })
+        .map(|(slug, entry)| resolve_entry(slug, entry))
         .collect();
 
     ResolvedProjectConfig {
@@ -205,19 +221,7 @@ pub fn merge_configs(
     // Build resolved config
     let resolved_standards = standards
         .into_iter()
-        .map(|(slug, entry)| {
-            let crate_name = standard_id_to_crate_name(&entry.id, &slug);
-            let resolved = ResolvedStandard {
-                id: entry.id,
-                slug: slug.clone(),
-                version_req: entry.version,
-                enabled: entry.enabled,
-                substandards: entry.substandards,
-                config: entry.config,
-                crate_name,
-            };
-            (slug, resolved)
-        })
+        .map(|(slug, entry)| resolve_entry(slug, entry))
         .collect();
 
     Ok(ResolvedProjectConfig {
@@ -652,6 +656,30 @@ tool:
         .unwrap();
 
         assert_eq!(resolved.tool.bin_dir, ".apss/bin");
+    }
+
+    #[test]
+    fn a_promoted_experiment_resolves_to_the_official_standard() {
+        let mut root = minimal_root();
+        let mut entry = root.standards.values().next().unwrap().clone();
+        entry.id = "EXP-V1-0005".to_string();
+        root.standards.insert("agent-recipe".to_string(), entry);
+
+        let single = resolve_single(root.clone(), PathBuf::from("apss.yaml"));
+        let merged = merge_configs(
+            &root,
+            Path::new("apss.yaml"),
+            &minimal_child(),
+            Path::new("child/apss.yaml"),
+        )
+        .unwrap();
+        for resolved in [single, merged] {
+            let recipe = &resolved.standards["agent-recipe"];
+            assert_eq!(recipe.id, "APS-V1-0005");
+            assert_eq!(recipe.crate_name, "apss-v1-0005-agent-recipe");
+        }
+        assert_eq!(promoted_standard_id("EXP-V1-0006"), None);
+        assert_eq!(promoted_standard_id("APS-V1-0005"), None);
     }
 
     #[test]

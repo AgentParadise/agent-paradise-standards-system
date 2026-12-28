@@ -1,0 +1,5 @@
+name: main
+harness: claude
+model:
+  name: ""
+  effort: high

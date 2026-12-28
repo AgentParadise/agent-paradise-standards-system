@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::contract::is_slug;
-use crate::schema::deserialize_rejecting_null;
+use crate::schema::{deserialize_rejecting_null, list_rejecting_null};
 
 /// Optional directory that holds [`HOOKS_FILE`] and nothing else.
 pub const HOOKS_DIR: &str = "hooks";
@@ -125,9 +125,14 @@ pub enum OnFailure {
 #[serde(deny_unknown_fields)]
 pub struct HookMatch {
     /// At least one kind of tool.
+    #[serde(deserialize_with = "list_rejecting_null")]
     pub tools: Vec<ToolKind>,
     /// Globs relative to the workspace. Empty means every path.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "list_rejecting_null"
+    )]
     pub paths: Vec<String>,
 }
 
@@ -138,7 +143,11 @@ pub struct HookRun {
     /// A `tools/<ref>/` whose protocol is `subprocess`.
     pub tool: String,
     /// Fixed arguments after the tool's own.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "list_rejecting_null"
+    )]
     pub args: Vec<String>,
 }
 
@@ -260,8 +269,8 @@ impl Hook {
                 "match.tools must name a kind of tool",
             );
             refuse(
-                matcher.paths.iter().any(String::is_empty),
-                "match.paths must not hold an empty path",
+                !matcher.paths.iter().all(|path| is_below_workspace(path)),
+                "match.paths must be relative to the workspace, without empty, . or .. parts",
             );
             refuse(
                 !matcher.paths.is_empty() && matcher.tools.contains(&ToolKind::Shell),
@@ -279,8 +288,10 @@ pub struct HookManifest {
     /// Version marker.
     pub schema: HooksSchema,
     /// What a launcher must have in its harness, or refuse to launch.
+    #[serde(deserialize_with = "list_rejecting_null")]
     pub required_capabilities: Vec<Capability>,
     /// At least one.
+    #[serde(deserialize_with = "list_rejecting_null")]
     pub hooks: Vec<Hook>,
 }
 
@@ -319,6 +330,14 @@ impl HookManifest {
             provided,
         )
     }
+}
+
+/// Whether a glob can match at all. Paths are compared relative to the
+/// workspace and normalized, so `/src/**`, `./a` and `a/../b` never match and a
+/// guard on them would watch nothing.
+fn is_below_workspace(glob: &str) -> bool {
+    glob.split('/')
+        .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 fn lacking(needed: &BTreeSet<Capability>, held: &[Capability]) -> Vec<Capability> {

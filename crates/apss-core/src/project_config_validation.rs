@@ -67,6 +67,8 @@ pub mod error_codes {
 
     /// An experimental standard is explicitly declared in `apss.yaml`.
     pub const CF_EXPERIMENT_DECLARED: &str = "CF_EXPERIMENT_DECLARED";
+    /// The declared experiment is an official standard now, and resolves to it.
+    pub const CF_EXPERIMENT_PROMOTED: &str = "CF_EXPERIMENT_PROMOTED";
 
     /// A child `apss.yaml` contains a `[workspace]` section.
     pub const CF_WORKSPACE_IN_CHILD: &str = "CF_WORKSPACE_IN_CHILD";
@@ -414,6 +416,18 @@ fn validate_standards(config: &ProjectConfig, path: &Path, diags: &mut Diagnosti
                     ),
                 )
                 .with_path(path),
+            );
+        } else if let Some(official) = crate::resolution::promoted_standard_id(&entry.id) {
+            diags.push(
+                Diagnostic::warning(
+                    error_codes::CF_EXPERIMENT_PROMOTED,
+                    format!(
+                        "'{}' for slug '{slug}' was promoted and resolves to '{official}'",
+                        entry.id
+                    ),
+                )
+                .with_path(path)
+                .with_hint(format!("set `id: {official}`")),
             );
         } else if entry.id.starts_with("EXP-V1-") {
             diags.push(

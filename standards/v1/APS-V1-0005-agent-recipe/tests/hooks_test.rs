@@ -102,6 +102,13 @@ fn hook_rules_and_schema_agree() {
         (GUARD, "[shell]", "[write, shell], paths: [a]", INVALID),
         (GUARD, "[shell]", "[write], paths: [\"\"]", INVALID),
         (GUARD, "    match: {tools: [shell]}\n", "", INVALID),
+        (GUARD, "[shell]", "[write], paths: [/src/a]", INVALID),
+        (GUARD, "[shell]", "[write], paths: [./a]", INVALID),
+        (GUARD, "[shell]", "[write], paths: [a/../b]", INVALID),
+        (GUARD, "[shell]", "[write], paths: [a/]", INVALID),
+        (GUARD, "[shell]", "[write], paths: null", MALFORMED),
+        (GUARD, "[shell]", "null", MALFORMED),
+        (GUARD, "guard}", "guard, args: null}", MALFORMED),
         (GUARD, "{tools: [shell]}", "null", MALFORMED),
         (GUARD, "tool: command-guard", "command: rm", MALFORMED),
         (GUARD, "tool: command-guard", "tool: ../x", INVALID),
@@ -180,6 +187,11 @@ fn hook_rules_and_schema_agree() {
         (GUARD, "timeout_ms: 5000", "timeout_ms: 600000"),
         (GUARD, "[shell]", "[write, edit], paths: [\"**/*.rs\"]"),
         (GUARD, "[shell]", "[shell], paths: []"),
+        (
+            GUARD,
+            "[shell]",
+            "[write], paths: [.github/**, a/..b, \"*\"]",
+        ),
         (GUARD, "[shell]", "[mcp, mcp]"),
         (STOP, "max_continuations: 3", "max_continuations: 10"),
     ];
@@ -251,6 +263,25 @@ fn no_spelling_of_extra_paths_hides_hooks() {
     }
     let manifest = format!("{}extra_paths: [webhooks]\n", example("recipe.yaml"));
     assert!(codes_with("recipe.yaml", &manifest).is_empty());
+}
+
+#[test]
+fn extra_paths_names_root_entries_only() {
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(&package("examples/valid/hooked-builder"), dir.path());
+    let manifest = format!("{}extra_paths: [\".env\"]\n", example("recipe.yaml"));
+    fs::write(dir.path().join("recipe.yaml"), manifest).unwrap();
+    for inside in ["agents", "judges", "prompts", "evals", "evals/case"] {
+        let folder = dir.path().join(inside);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(".env"), "TOKEN=x").unwrap();
+        assert_eq!(
+            codes(dir.path()),
+            ["RECIPE_UNDECLARED_ROOT_ENTRY"],
+            "{inside}"
+        );
+        fs::remove_file(folder.join(".env")).unwrap();
+    }
 }
 
 #[test]
@@ -422,6 +453,7 @@ fn a_command_says_which_program_it_means() {
         ("./../guard.sh", false),
         ("./bin/../../guard.sh", false),
         (".guard", false),
+        ("\" \"", false),
         ("./", false),
     ] {
         let changed = change(&valid, "./guard.sh", command);

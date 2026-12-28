@@ -26,7 +26,8 @@
   "properties": {
     "name": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "pattern": "\\S"
     },
     "description": {
       "type": "string"
@@ -34,7 +35,14 @@
     "command": {
       "description": "A program on PATH, an absolute path, or ./file for a file in this tool's directory.",
       "type": "string",
-      "pattern": "^(/.*|[^/.][^/]*|\\./(?!(.*/)?\\.\\.(/|$)).+)$"
+      "allOf": [
+        {
+          "pattern": "^(/.*|[^/.][^/]*|\\./(?!(.*/)?\\.\\.(/|$)).+)$"
+        },
+        {
+          "pattern": "\\S"
+        }
+      ]
     },
     "args": {
       "type": "array",
