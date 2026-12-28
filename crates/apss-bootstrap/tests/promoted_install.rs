@@ -62,4 +62,12 @@ fn a_bundle_from_before_the_promotion_is_used() {
     install(dir.path(), &["--bundle-dir", "bundle"]);
     let lockfile = std::fs::read_to_string(dir.path().join("apss.lock")).unwrap();
     assert!(lockfile.contains("bundle+file://"), "{lockfile}");
+
+    // Somebody who asks for the official release must not get the experiment.
+    let official = CONFIG
+        .replace("EXP-V1-0005", "APS-V1-0005")
+        .replace(">=0.3.0", ">=1.0.0");
+    std::fs::write(dir.path().join("apss.yaml"), official).unwrap();
+    let stderr = install(dir.path(), &["--bundle-dir", "bundle"]);
+    assert!(stderr.contains("asks for >=1.0.0"), "{stderr}");
 }

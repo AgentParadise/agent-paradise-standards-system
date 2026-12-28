@@ -94,6 +94,17 @@ pub fn run(args: InstallArgs) -> i32 {
         },
         None => None,
     };
+    if let Some(bundle) = &bundle_manifest {
+        for standard in resolved.standards.values().filter(|s| s.id == bundle.id) {
+            if !pin_satisfies_req(&bundle.version, &standard.version_req) {
+                eprintln!(
+                    "The bundle holds {} {}, but {CONFIG_FILENAME} asks for {}.",
+                    bundle.id, bundle.version, standard.version_req
+                );
+                return 1;
+            }
+        }
+    }
 
     // 3. Generate/update lockfile
     let lockfile_path = project_root.join(LOCKFILE_FILENAME);

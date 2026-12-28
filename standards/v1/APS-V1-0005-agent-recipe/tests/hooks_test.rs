@@ -323,7 +323,7 @@ fn ordinary_patterns_work() {
         ("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", "org/repo"),
         ("(?:a|b)+?c", "abc"),
         (r"[a-z0-9]+(\.[0-9]{1,3})*", "v1.20"),
-        (r"build\_service", "build_service"),
+        (r"[\-a]\/[\^b]", "a/^"),
         (r"[^\]\[]*", "x"),
         ("a{2,}?", "aaa"),
     ] {
@@ -464,6 +464,9 @@ fn contract_rules_and_schema_agree() {
         ("[0-9a-f]{40}", "[a&&b]", INVALID, false),
         ("[0-9a-f]{40}", "[[:alpha:]]", INVALID, false),
         ("[0-9a-f]{40}", "a**", INVALID, false),
+        ("\"[0-9a-f]{40}\"", "'^?a'", INVALID, false),
+        ("\"[0-9a-f]{40}\"", "'[^]a[b]'", INVALID, false),
+        ("\"[0-9a-f]{40}\"", r"'a\-b'", INVALID, false),
         ("[0-9a-f]{40}", "a{2}{3}", INVALID, false),
         ("[0-9a-f]{40}", "a{,3}", INVALID, false),
         ("[0-9a-f]{40}", "a*+", INVALID, false),

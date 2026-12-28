@@ -17,11 +17,12 @@ pub const TIMEOUT_S: std::ops::RangeInclusive<u32> = 1..=14_400;
 /// engines read the same way.
 const PATTERN_GRAMMAR: &str = r"(?x)\A(?:
     \( (?:\?:)?                                            # ( or (?:
-  | \|
-  | (?: \\[!-/:;=?@\[-`{-~]                             # an escaped mark
-      | \[ \^? (?:\\[!-/:;=?@\[-`{-~]|[^\[\]\\])+ \]      # a class
+  | [|^$]                                                  # never repeated
+  | (?: \\[$(-+./?\[-^{|}]                              # an escaped syntax character
+      | \[ \^? (?:\\[-$(-+./?\[-^{|}]|[^\[\]\\^])        # a class, never empty
+               (?:\\[-$(-+./?\[-^{|}]|[^\[\]\\])* \]
       | \)
-      | [^\\\[\](){}*+?|]                                 # any other character
+      | [^\\\[\](){}*+?|^$]                               # any other character
     ) (?: (?:[*+?]|\{[0-9]+(?:,[0-9]*)?\}) \?? )?         # repeated
 )*\z";
 
