@@ -1,0 +1,4 @@
+name: command-guard
+description: Refuses destructive commands.
+command: ./guard.sh
+protocol: subprocess

@@ -1,0 +1,10 @@
+schema: apss.recipe-hooks/v1
+required_capabilities: [pre_tool_block]
+hooks:
+  - id: destructive-command-guard
+    event: pre-tool
+    match: {tools: [shell]}
+    run: {tool: command-guard}
+    effect: block
+    on_failure: deny
+    timeout_ms: 5000

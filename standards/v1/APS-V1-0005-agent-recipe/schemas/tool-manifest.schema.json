@@ -1,0 +1,276 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AgentParadise/agent-paradise-standards-system/standards/v1/APS-V1-0005-agent-recipe/schemas/tool-manifest.schema.json",
+  "title": "tools/<ref>/tool.yaml: a recipe-provided tool with an optional versioned contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "command"
+  ],
+  "if": {
+    "required": [
+      "contract"
+    ]
+  },
+  "then": {
+    "required": [
+      "protocol"
+    ],
+    "properties": {
+      "protocol": {
+        "const": "subprocess"
+      }
+    }
+  },
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "command": {
+      "description": "A program on PATH, an absolute path, or ./file for a file in this tool's directory.",
+      "type": "string",
+      "pattern": "^(/.*|[^/.][^/]*|\\./(?!(.*/)?\\.\\.(/|$)).+)$"
+    },
+    "args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "protocol": {
+      "enum": [
+        "mcp-stdio",
+        "subprocess"
+      ],
+      "default": "mcp-stdio"
+    },
+    "contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "implementation",
+        "timeout_s",
+        "operations",
+        "exit_codes"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$"
+        },
+        "version": {
+          "$ref": "#/$defs/semver"
+        },
+        "timeout_s": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 14400
+        },
+        "implementation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "$ref": "#/$defs/semver"
+            },
+            "source_url": {
+              "type": "string",
+              "pattern": "^https://"
+            },
+            "commit": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            }
+          }
+        },
+        "credential": {
+          "description": "A name the runner resolves. Never a value, a path, or the variable that holds one.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ref",
+            "delivery"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,62}$"
+            },
+            "delivery": {
+              "enum": [
+                "proxy-injected",
+                "none"
+              ]
+            }
+          }
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "argv",
+              "input",
+              "effects"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "argv": {
+                "description": "Passed to execve after command and args. {field} is filled from the validated input; no shell. An input may be the value of a fixed option, --name={field}, and never part of an option's name.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "input": {
+                "description": "A closed JSON Schema object: every property is a pattern-bound or enumerated string. No pattern is trusted to keep flags out: the launcher itself refuses a value that is empty or starts with a dash.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "additionalProperties",
+                  "required",
+                  "properties"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "object"
+                  },
+                  "additionalProperties": {
+                    "const": false
+                  },
+                  "required": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "properties": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "propertyNames": {
+                      "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "pattern": {
+                          "description": "Has to match the whole value.",
+                          "type": "string"
+                        },
+                        "enum": {
+                          "type": "array",
+                          "minItems": 1,
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[^-\\u0000-\\u001f\\u007f][^\\u0000-\\u001f\\u007f]*$"
+                          }
+                        }
+                      },
+                      "oneOf": [
+                        {
+                          "required": [
+                            "pattern"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "enum"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "effects": {
+                "enum": [
+                  "read-only",
+                  "remote-compute",
+                  "mutating"
+                ]
+              }
+            }
+          }
+        },
+        "exit_codes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "class",
+              "retry"
+            ],
+            "properties": {
+              "code": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "class": {
+                "enum": [
+                  "pass",
+                  "fail",
+                  "refused",
+                  "no-verdict",
+                  "unknown"
+                ]
+              },
+              "retry": {
+                "enum": [
+                  "never",
+                  "after-change",
+                  "after-fix-of-request",
+                  "inspect-first"
+                ]
+              },
+              "meaning": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "semver": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    }
+  }
+}

@@ -1,0 +1,38 @@
+schema = "aps.standard/v1"
+
+[standard]
+id = "APS-V1-0005"
+name = "Agent Recipe Standard"
+slug = "agent-recipe"
+version = "1.0.0"
+category = "technical"
+status = "active"
+
+[aps]
+aps_major = "v1"
+backwards_compatible_major_required = true
+
+[ownership]
+maintainers = ["AgentParadise"]
+
+# Promotion metadata
+[promotion]
+promoted_from = "EXP-V1-0005"
+promoted_at = "2026-12-28"
+
+[dependencies]
+[[dependencies.allowed_external]]
+crate = "regex"
+rationale = "Checks the input patterns of a tool contract, and matches values against them (spec 5.3)"
+
+[[dependencies.allowed_external]]
+crate = "jsonschema"
+rationale = "Dev-only dependency: tests hold the shipped JSON Schemas and the Rust validator to the same examples"
+
+[[dependencies.allowed_external]]
+crate = "serde_json"
+rationale = "Dev-only dependency: reads the shipped JSON Schemas in tests"
+
+[[dependencies.allowed_external]]
+crate = "tempfile"
+rationale = "Dev-only dependency: tests build recipe directories"

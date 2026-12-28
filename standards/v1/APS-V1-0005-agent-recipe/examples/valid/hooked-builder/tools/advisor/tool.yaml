@@ -1,0 +1,4 @@
+name: advisor
+description: Adds context and checks the result.
+command: ./advise.sh
+protocol: subprocess

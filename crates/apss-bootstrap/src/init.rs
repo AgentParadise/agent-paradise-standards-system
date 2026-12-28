@@ -94,6 +94,7 @@ const KNOWN_STANDARD_IDS: &[(&str, &str)] = &[
     ("code-topology", "APS-V1-0001"),
     ("architecture-fitness", "APS-V1-0002"),
     ("documentation", "APS-V1-0003"),
+    ("agent-recipe", "APS-V1-0005"),
 ];
 
 fn resolve_standard_id(slug: &str) -> Option<&'static str> {
