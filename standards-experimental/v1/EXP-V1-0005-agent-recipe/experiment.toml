@@ -23,3 +23,20 @@ maintainers = ["AgentParadise"]
 promoted_to = "APS-V1-0005"
 promoted_at = "2026-12-28"
 notes = "Promoted with hooks and tool contracts added. This directory is frozen."
+
+[dependencies]
+[[dependencies.allowed_external]]
+crate = "serde"
+rationale = "Was inherited from the workspace. The frozen crate now names it itself"
+
+[[dependencies.allowed_external]]
+crate = "serde_yaml"
+rationale = "Was inherited from the workspace. The frozen crate now names it itself"
+
+[[dependencies.allowed_external]]
+crate = "thiserror"
+rationale = "Was inherited from the workspace. The frozen crate now names it itself"
+
+[[dependencies.allowed_external]]
+crate = "toml"
+rationale = "Was inherited from the workspace. The frozen crate now names it itself"

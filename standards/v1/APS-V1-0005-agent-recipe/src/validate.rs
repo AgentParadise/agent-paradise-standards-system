@@ -482,6 +482,10 @@ fn symlinks_in(path: &Path) -> Vec<PathBuf> {
 /// could mean the tool's directory or the workspace, where an agent could put
 /// its own file.
 fn names_a_program(command: &str) -> bool {
+    // On Windows a backslash separates folders too.
+    if command.contains('\\') {
+        return false;
+    }
     match command.strip_prefix("./") {
         Some(file) => !file.is_empty() && file.split('/').all(|part| part != ".."),
         None => command.starts_with('/') || !(command.contains('/') || command.starts_with('.')),

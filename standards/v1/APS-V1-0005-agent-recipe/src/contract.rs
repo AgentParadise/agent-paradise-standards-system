@@ -13,9 +13,34 @@ use crate::schema::{deserialize_rejecting_null, list_rejecting_null};
 /// Bounds of [`ToolContract::timeout_s`], inclusive.
 pub const TIMEOUT_S: std::ops::RangeInclusive<u32> = 1..=14_400;
 
+/// The regular expressions this standard allows (section 5.3): what common
+/// engines read the same way.
+const PATTERN_GRAMMAR: &str = r"(?x)\A(?:
+    \( (?:\?:)?                                            # ( or (?:
+  | \|
+  | (?: \\(?:[dswDSW]|[!-/:;=?@\[-^`{-~])                  # an escape
+      | \[ \^? (?:\\(?:[dswDSW]|[!-/:;=?@\[-^`{-~])|[^\[\]\\])+ \]  # a class
+      | \)
+      | [^\\\[\](){}*+?|]                                 # any other character
+    ) (?: (?:[*+?]|\{[0-9]+(?:,[0-9]*)?\}) \?? )?         # repeated
+)*\z";
+
+/// Inside a class, some engines read these as set operations.
+const SET_OPERATIONS: [&str; 4] = ["&&", "--", "~~", "||"];
+
+fn is_allowed_pattern(pattern: &str) -> bool {
+    Regex::new(PATTERN_GRAMMAR)
+        .expect("a fixed pattern")
+        .is_match(pattern)
+        && !SET_OPERATIONS.iter().any(|op| pattern.contains(op))
+}
+
 /// Whether `text` matches `pattern` from its first to its last character.
 /// `None` when `pattern` is not a regular expression this standard allows.
 fn matches_whole(pattern: &str, text: &str) -> Option<bool> {
+    if !is_allowed_pattern(pattern) {
+        return None;
+    }
     // Compiled alone first: "a)|(b" is valid only inside the added group.
     Regex::new(pattern).ok()?;
     Some(

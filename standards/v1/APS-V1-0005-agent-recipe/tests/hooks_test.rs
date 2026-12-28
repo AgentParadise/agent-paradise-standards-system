@@ -285,6 +285,52 @@ fn extra_paths_names_root_entries_only() {
 }
 
 #[test]
+fn everything_under_tools_is_a_tool() {
+    assert_eq!(
+        codes_with("tools/.env", "TOKEN=x"),
+        ["RECIPE_UNDECLARED_ROOT_ENTRY"]
+    );
+    let valid = example("tools/command-guard/tool.yaml");
+    for (from, to) in [
+        ("name: command-guard", "name: 123"),
+        ("protocol:", "args: [1]\nprotocol:"),
+        ("protocol:", "args: null\nprotocol:"),
+        (
+            "protocol: subprocess",
+            "protocol: subprocess\nprotocol: subprocess",
+        ),
+    ] {
+        let changed = change(&valid, from, to);
+        assert_eq!(
+            codes_with("tools/command-guard/tool.yaml", &changed),
+            ["RECIPE_MALFORMED_TOOL_MANIFEST"],
+            "{to}"
+        );
+        assert!(!schema_accepts("tool-manifest.schema.json", &changed));
+    }
+}
+
+#[test]
+fn ordinary_patterns_work() {
+    let input = |pattern: &str| ToolInput {
+        r#type: InputType::String,
+        pattern: Some(pattern.to_string()),
+        r#enum: None,
+        description: None,
+    };
+    for (pattern, value) in [
+        ("[0-9a-f]{40}", "0123456789abcdef0123456789abcdef01234567"),
+        ("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", "org/repo"),
+        ("(?:a|b)+?c", "abc"),
+        (r"\w+(\.\d{1,3})*", "v1.20"),
+        (r"[^\]\[]*", "x"),
+        ("a{2,}?", "aaa"),
+    ] {
+        assert!(input(pattern).accepts(value), "{pattern}");
+    }
+}
+
+#[test]
 fn hooks_directory_holds_one_file() {
     assert_eq!(
         codes_with("hooks/.env", "TOKEN=x"),
@@ -407,6 +453,18 @@ fn contract_rules_and_schema_agree() {
         ("[0-9a-f]{40}", "[0-9", INVALID, false),
         ("[0-9a-f]{40}", "a)|(b", INVALID, false),
         ("[0-9a-f]{40}", "(?=a)a", INVALID, false),
+        ("[0-9a-f]{40}", "(?x)a # b", INVALID, false),
+        ("[0-9a-f]{40}", "(?i)a", INVALID, false),
+        ("[0-9a-f]{40}", "(?P<n>a)", INVALID, false),
+        ("\"[0-9a-f]{40}\"", "'\\p{L}+'", INVALID, false),
+        ("\"[0-9a-f]{40}\"", "'\\bA'", INVALID, false),
+        ("\"[0-9a-f]{40}\"", "'\\<a'", INVALID, false),
+        ("[0-9a-f]{40}", "[a&&b]", INVALID, false),
+        ("[0-9a-f]{40}", "[[:alpha:]]", INVALID, false),
+        ("[0-9a-f]{40}", "a**", INVALID, false),
+        ("[0-9a-f]{40}", "a{2}{3}", INVALID, false),
+        ("[0-9a-f]{40}", "a{,3}", INVALID, false),
+        ("[0-9a-f]{40}", "a*+", INVALID, false),
         ("effects: remote-compute", "effects: some", MALFORMED, true),
         ("{code: 1,", "{code: 0,", INVALID, false),
         ("{code: 1,", "{code: 256,", MALFORMED, true),
@@ -449,6 +507,9 @@ fn a_command_says_which_program_it_means() {
         ("/usr/bin/env", true),
         ("python3", true),
         ("bin/guard.sh", false),
+        (r"bin\guard.exe", false),
+        (r"./..\guard.exe", false),
+        ("123", false),
         ("../guard.sh", false),
         ("./../guard.sh", false),
         ("./bin/../../guard.sh", false),
@@ -475,7 +536,7 @@ fn no_pattern_lets_a_flag_through() {
         r#enum: None,
         description: None,
     };
-    let anything = input("(?s).*");
+    let anything = input(r"[\s\S]*");
     assert!(anything.accepts("main"));
     for value in ["", "-f", "--force", "a\nb", "a\u{7f}"] {
         assert!(!anything.accepts(value), "{value:?}");

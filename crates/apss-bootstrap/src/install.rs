@@ -97,7 +97,9 @@ pub fn run(args: InstallArgs) -> i32 {
 
     // 3. Generate/update lockfile
     let lockfile_path = project_root.join(LOCKFILE_FILENAME);
-    let existing_lockfile = lockfile::parse_lockfile(&lockfile_path).ok();
+    let existing_lockfile = lockfile::parse_lockfile(&lockfile_path)
+        .ok()
+        .map(Lockfile::with_promoted_ids);
     let mut lockfile = generate_lockfile(
         &resolved,
         bundle_manifest.as_ref(),
@@ -131,7 +133,7 @@ pub fn run(args: InstallArgs) -> i32 {
         }
 
         let existing = match lockfile::parse_lockfile(&lockfile_path) {
-            Ok(l) => l,
+            Ok(l) => l.with_promoted_ids(),
             Err(e) => {
                 eprintln!("Failed to parse existing lockfile: {e}");
                 return 1;
@@ -597,6 +599,34 @@ mod tests {
         assert!(block.contains("\"$APSS_BOOTSTRAP\" validate"));
         assert!(block.contains("apss validate"));
         assert!(block.contains("\"$APSS_COMPOSED\" list"));
+    }
+
+    #[test]
+    fn a_pin_from_before_the_promotion_still_holds() {
+        let dir = std::env::temp_dir().join(format!("apss-promoted-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(CONFIG_FILENAME);
+        std::fs::write(
+            &file,
+            "schema: apss.project/v1\nproject:\n  name: t\n  apss_version: v1\nstandards:\n  agent-recipe:\n    id: EXP-V1-0005\n    version: \">=0.3.0\"\n",
+        )
+        .unwrap();
+        let config = config::parse_project_config(&file).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let resolved = resolution::resolve_single(config, "apss.yaml".into());
+        let mut before = generate_lockfile(&resolved, None, None);
+        before.packages[0].id = "EXP-V1-0005".to_string();
+        before.packages[0].version = "0.3.0".to_string();
+        before.packages[0].checksum = "abc".to_string();
+
+        let before = before.with_promoted_ids();
+        let after = generate_lockfile(&resolved, None, Some(&before));
+        assert_eq!(
+            toml::to_string(&after).unwrap(),
+            toml::to_string(&before).unwrap()
+        );
+        assert_eq!(after.packages[0].id, "APS-V1-0005");
+        assert_eq!(after.packages[0].version, "0.3.0");
     }
 
     #[test]

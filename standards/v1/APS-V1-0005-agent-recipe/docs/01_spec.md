@@ -22,10 +22,11 @@ This standard defines a **declarative, harness-neutral directory shape for an ag
 
 Until 0.3.0 this standard was the experiment `EXP-V1-0005`. Version 0.1.0 defined a recipe as a single YAML file. Version 0.2.0 superseded that with a **directory** shape, and version 0.3.0 kept that shape while renaming `agent` to `harness`, making `tools` an enforced allowlist, and restricting `from:` inheritance and `subagents` to narrowing only: a recipe is a directory containing a root manifest, one YAML file per agent, and optional shared assets. Those were breaking changes within the experimental lifecycle; field names and enum values are preserved where they carry over from the pi.recipes-inspired single-agent shape (see section 4 and [04-rationale-and-prior-art.md](./04-rationale-and-prior-art.md)), even though this standard is not compatible with pi.recipes itself.
 
-**Version 1.0.0 is the first official version.** It adds hooks (section 15), tool contracts (section 5.3) and the harness value `antigravity`. A valid 0.3.0 recipe is valid under 1.0.0 with five exceptions:
+**Version 1.0.0 is the first official version.** It adds hooks (section 15), tool contracts (section 5.3) and the harness value `antigravity`. A valid 0.3.0 recipe is valid under 1.0.0 with these exceptions:
 
 - a tool `command` that is a bare relative path (`bin/run`) or leaves the tool's directory is refused (section 5.2);
-- a symlink under `tools/` is refused (section 5.2);
+- a symlink under `tools/`, and a file directly in `tools/`, are refused (section 5.2);
+- `tool.yaml` is read strictly (section 8), so `args: [8080]` has to be written `args: ["8080"]`;
 - `extra_paths` now applies to root entries only, as section 2.1 always said. The 0.3.0 loader also let it excuse a file inside `agents/`, `judges/`, `prompts/` or `evals/`;
 - a root entry named `hooks`, until now possible through `extra_paths`, has a fixed meaning (section 15);
 - a harness-agnostic agent can no longer name a tool that Antigravity has built in, such as `view_file`, unless the recipe ships it (section 4.6).
@@ -78,7 +79,7 @@ A workspace (an executor living outside this repository) consumes a `RunSpec`, p
 
 An **agent recipe** (or **recipe**) is a directory that identifies one or more agents to run, each with a harness, model and reasoning effort, injected skills, and system instructions. A recipe MUST NOT contain task-specific input, credentials, or infrastructure configuration.
 
-This is enforced as a **closed allowlist of recipe-root entries**, not as a denylist of suspicious filenames: a denylist is only ever a sieve, since the next credential filename nobody enumerated still validates clean. A conforming loader MUST reject any root entry that is neither one of the kinds this specification defines (`recipe.yaml`, `agents/`, `skills/`, `tools/`, `evals/`, `judges/`, `prompts/`, `hooks/`, `SYSTEM.md`, `README.md`) nor named literally in the manifest's OPTIONAL `extra_paths` list, reporting `RECIPE_UNDECLARED_ROOT_ENTRY` (section 10.1). `extra_paths` is the declared escape hatch for anything a recipe legitimately ships, such as a `LICENSE`; declaring an entry is an assertion by the author that it is not task input, a credential, or infrastructure configuration. The check also reaches inside the directories whose contents this specification fixes: `agents/` and `judges/` hold `<name>.yaml` (or `.yml`) files, `prompts/` holds `<name>.md` files, `hooks/` holds only `hooks.yaml`, and each `evals/<case>/` holds only `input.json` and `expected.md`. Anything else in those directories, including a nested subdirectory, is reported the same way, because `agents/.env` is exactly the content this section prohibits and appears at no root path. `tools/` and `skills/` are **exempt**: they carry vendored package payloads of arbitrary shape, and policing them would reject legitimate recipes rather than catch credentials. A recipe that ships a secret inside a tool or skill package is outside what this check can establish.
+This is enforced as a **closed allowlist of recipe-root entries**, not as a denylist of suspicious filenames: a denylist is only ever a sieve, since the next credential filename nobody enumerated still validates clean. A conforming loader MUST reject any root entry that is neither one of the kinds this specification defines (`recipe.yaml`, `agents/`, `skills/`, `tools/`, `evals/`, `judges/`, `prompts/`, `hooks/`, `SYSTEM.md`, `README.md`) nor named literally in the manifest's OPTIONAL `extra_paths` list, reporting `RECIPE_UNDECLARED_ROOT_ENTRY` (section 10.1). `extra_paths` is the declared escape hatch for anything a recipe legitimately ships, such as a `LICENSE`; declaring an entry is an assertion by the author that it is not task input, a credential, or infrastructure configuration. The check also reaches inside the directories whose contents this specification fixes: `agents/` and `judges/` hold `<name>.yaml` (or `.yml`) files, `prompts/` holds `<name>.md` files, `hooks/` holds only `hooks.yaml`, and each `evals/<case>/` holds only `input.json` and `expected.md`. Anything else in those directories, including a nested subdirectory, is reported the same way, because `agents/.env` is exactly the content this section prohibits and appears at no root path. The packages inside `tools/` and `skills/` are **exempt**: they carry vendored payloads of arbitrary shape, and policing them would reject legitimate recipes rather than catch credentials. A recipe that ships a secret inside a tool or skill package is outside what this check can establish.
 
 ### 2.2 Harness
 
@@ -361,14 +362,14 @@ Section 4.3 lets an agent omit `harness` and assert harness-agnosticism, and sec
 |-------|------|----------|--------------|
 | `name` | string | YES | Tool name. MUST be non-empty. Conventionally matches `<ref>`, though resolution keys off the directory name, not this field. |
 | `description` | string | NO | Human-readable description. |
-| `command` | string | YES | The executable to invoke: a program name to look up on `PATH`, an absolute path, or `./<file>` for a file in this tool's own directory. Any other relative path is an error, because it could also mean a file in the workspace, where an agent can write. |
+| `command` | string | YES | The executable to invoke: a program name to look up on `PATH`, an absolute path, or `./<file>` for a file in this tool's own directory. It MUST NOT contain a backslash. Any other relative path is an error, because it could also mean a file in the workspace, where an agent can write. |
 | `args` | array[string] | NO | Fixed leading arguments passed to `command` on every invocation. Defaults to an empty array. |
 | `protocol` | enum string | NO | `mcp-stdio` or `subprocess`. Defaults to `mcp-stdio`. |
 | `contract` | object | NO | Versioned operations, inputs and exit codes. Only with `subprocess`. See section 5.3. |
 
 No other fields are permitted; `ToolManifest` uses `#[serde(deny_unknown_fields)]`.
 
-**Every direct child of `tools/` MUST contain a `tool.yaml`.** A subdirectory without one is reported as `RECIPE_MISSING_TOOL_MANIFEST` (section 10.1), never skipped: skipping it would certify a recipe whose tool package is structurally incomplete.
+**Every direct child of `tools/` MUST be a directory with a `tool.yaml`.** A file is reported as `RECIPE_UNDECLARED_ROOT_ENTRY`. A subdirectory without a `tool.yaml` is reported as `RECIPE_MISSING_TOOL_MANIFEST` (section 10.1), never skipped: skipping it would certify a recipe whose tool package is structurally incomplete.
 
 **No symlinks.** Nothing under `tools/` may be a symlink (`RECIPE_TOOL_SYMLINK`). A link's target is not part of the recipe, so it can change after the recipe was reviewed or pinned.
 
@@ -431,7 +432,7 @@ contract:
 
 - `{field}` in `argv` stands for an input. The fields used in `argv`, `input.required` and the keys of `input.properties` MUST be the same set, with at least one member. So there are no optional and no unused arguments.
 - An input MAY be the value of a fixed option (`--recipe={recipe}`) or a whole argument (`{commit}`). It MUST NOT be part of an option's name (`--{recipe}`).
-- Each input is a `string` with exactly one of `pattern` and `enum`. A `pattern` MUST match the whole value. It is a regular expression in the syntax of the Rust `regex` crate. That has no look-around and no backreferences, so it can be checked in linear time. Authors SHOULD keep to what most engines share: literals, character classes, groups, alternatives and repetition. An implementation with another engine MUST refuse a pattern it cannot read the same way.
+- Each input is a `string` with exactly one of `pattern` and `enum`. A `pattern` MUST match the whole value. It is a regular expression made only of what common engines read the same way: characters, `.`, `^`, `$`, `|`, groups `(...)` and `(?:...)`, classes `[...]` and `[^...]`, the escapes `\d \s \w \D \S \W` and escaped ASCII punctuation except `\<` and `\>`, and the repetitions `* + ? {n} {n,} {n,m}`, each optionally followed by `?`. A literal `( ) [ ] { }` MUST be escaped, also a `[` inside a class, and `&&`, `--`, `~~` and `||` MUST NOT appear. Anything else, such as look-ahead, flags or backreferences, is an error.
 
 **What a caller MUST do.**
 
@@ -549,7 +550,7 @@ Together the two checks close the same gap from both directions: the `from:`-lin
 5. Gather the optional `skills/` directory's direct entries, sorted.
 6. Parse the optional `tools/`, `evals/`, `judges/`, `prompts/` and `hooks/hooks.yaml`.
 
-`hooks/hooks.yaml` and a tool's `contract` MUST be read strictly: a key written twice, an unknown field, an explicit `null`, and a number where text belongs are errors. Many YAML readers keep the last of two equal keys, so a second `on_failure: warn` could otherwise switch a guard off.
+`hooks/hooks.yaml` and `tool.yaml` MUST be read strictly: a key written twice, an unknown field, an explicit `null`, and a number where text belongs are errors. Many YAML readers keep the last of two equal keys, so a second `on_failure: warn` could otherwise switch a guard off.
 
 Any I/O failure along the way is reported as `RECIPE_IO_ERROR`.
 

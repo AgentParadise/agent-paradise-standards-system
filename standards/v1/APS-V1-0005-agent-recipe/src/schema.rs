@@ -247,7 +247,11 @@ pub struct ToolManifest {
     /// field.
     pub name: String,
     /// Human-readable description.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_rejecting_null"
+    )]
     pub description: Option<String>,
     /// The executable to invoke. MUST be non-empty. This standard does NOT
     /// validate that the command exists on disk or is executable: a recipe
@@ -255,7 +259,11 @@ pub struct ToolManifest {
     /// never run it.
     pub command: String,
     /// Fixed leading arguments passed to `command` on every invocation.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "list_rejecting_null"
+    )]
     pub args: Vec<String>,
     /// Invocation protocol. Defaults to `mcp-stdio`.
     #[serde(default)]
@@ -1546,21 +1554,6 @@ fn parse_strictly<T: serde::de::DeserializeOwned>(content: &str) -> Result<T, se
     serde_yaml::from_value(serde_yaml::from_str(content)?)
 }
 
-/// Parse a `tool.yaml`. Its `contract` is parsed strictly. The other fields
-/// keep the reading they had before contracts existed.
-fn parse_tool(content: &str) -> Result<ToolManifest, serde_yaml::Error> {
-    let manifest: ToolManifest = serde_yaml::from_str(content)?;
-    if manifest.contract.is_none() {
-        return Ok(manifest);
-    }
-    let value: serde_yaml::Value = serde_yaml::from_str(content)?;
-    let contract = serde_yaml::from_value(value["contract"].clone())?;
-    Ok(ToolManifest {
-        contract: Some(contract),
-        ..manifest
-    })
-}
-
 /// Enforce section 2.1's closed root allowlist.
 ///
 /// The rule is stated as a MUST NOT ("a recipe MUST NOT contain task-specific
@@ -1791,8 +1784,16 @@ fn list_tool_manifests(dir: &Path) -> Result<BTreeMap<String, ToolManifest>, Rec
             path: entry.path(),
             source,
         })?;
-        if !file_type.is_dir() {
+        if file_type.is_symlink() {
+            // Reported by the validator, with every other link below `tools/`.
             continue;
+        }
+        if !file_type.is_dir() {
+            return Err(RecipeLoadError::UndeclaredRootEntry {
+                entry: entry.file_name().to_string_lossy().into_owned(),
+                location: format!("{TOOLS_DIR}/"),
+                path: entry.path(),
+            });
         }
         let tool_ref = entry
             .file_name()
@@ -1807,10 +1808,11 @@ fn list_tool_manifests(dir: &Path) -> Result<BTreeMap<String, ToolManifest>, Rec
             });
         }
         let content = read_to_string(&manifest_path)?;
-        let manifest = parse_tool(&content).map_err(|source| RecipeLoadError::MalformedTool {
-            path: manifest_path.clone(),
-            source,
-        })?;
+        let manifest: ToolManifest =
+            parse_strictly(&content).map_err(|source| RecipeLoadError::MalformedTool {
+                path: manifest_path.clone(),
+                source,
+            })?;
         manifests.insert(tool_ref, manifest);
     }
     Ok(manifests)
