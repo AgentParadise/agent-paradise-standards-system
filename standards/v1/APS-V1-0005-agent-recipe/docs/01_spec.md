@@ -362,7 +362,7 @@ Section 4.3 lets an agent omit `harness` and assert harness-agnosticism, and sec
 |-------|------|----------|--------------|
 | `name` | string | YES | Tool name. MUST be non-empty. Conventionally matches `<ref>`, though resolution keys off the directory name, not this field. |
 | `description` | string | NO | Human-readable description. |
-| `command` | string | YES | The executable to invoke: a program name to look up on `PATH`, an absolute path, or `./<file>` for a file in this tool's own directory. It MUST NOT contain a backslash. Any other relative path is an error, because it could also mean a file in the workspace, where an agent can write. |
+| `command` | string | YES | The executable to invoke: a program name to look up on `PATH`, an absolute path, or `./<file>` for a file in this tool's own directory. It MUST NOT contain a backslash, and a program name MUST NOT contain a colon (`C:run`). Any other relative path is an error, because it could also mean a file in the workspace, where an agent can write. |
 | `args` | array[string] | NO | Fixed leading arguments passed to `command` on every invocation. Defaults to an empty array. |
 | `protocol` | enum string | NO | `mcp-stdio` or `subprocess`. Defaults to `mcp-stdio`. |
 | `contract` | object | NO | Versioned operations, inputs and exit codes. Only with `subprocess`. See section 5.3. |
@@ -432,7 +432,7 @@ contract:
 
 - `{field}` in `argv` stands for an input. The fields used in `argv`, `input.required` and the keys of `input.properties` MUST be the same set, with at least one member. So there are no optional and no unused arguments.
 - An input MAY be the value of a fixed option (`--recipe={recipe}`) or a whole argument (`{commit}`). It MUST NOT be part of an option's name (`--{recipe}`).
-- Each input is a `string` with exactly one of `pattern` and `enum`. A `pattern` MUST match the whole value. It is a regular expression made only of what common engines read the same way: characters, `.`, `^`, `$`, `|`, groups `(...)` and `(?:...)`, classes `[...]` and `[^...]`, the escapes `\d \s \w \D \S \W` and escaped ASCII punctuation except `\<` and `\>`, and the repetitions `* + ? {n} {n,} {n,m}`, each optionally followed by `?`. A literal `( ) [ ] { }` MUST be escaped, also a `[` inside a class, and `&&`, `--`, `~~` and `||` MUST NOT appear. Anything else, such as look-ahead, flags or backreferences, is an error.
+- Each input is a `string` with exactly one of `pattern` and `enum`. A `pattern` MUST match the whole value. It is a regular expression made only of what common engines read the same way: characters, `.`, `^`, `$`, `|`, groups `(...)` and `(?:...)`, classes `[...]` and `[^...]`, escaped ASCII punctuation except `\<` and `\>`, and the repetitions `* + ? {n} {n,} {n,m}`, each optionally followed by `?`. A literal `( ) [ ] { }` MUST be escaped, also a `[` inside a class, and `&&`, `--`, `~~` and `||` MUST NOT appear. Anything else, such as look-ahead, flags or backreferences, is an error. So are `\d`, `\s` and `\w`, because engines disagree about them outside ASCII: write `[0-9]`.
 
 **What a caller MUST do.**
 

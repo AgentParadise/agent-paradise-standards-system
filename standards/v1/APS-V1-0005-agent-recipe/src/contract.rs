@@ -18,8 +18,8 @@ pub const TIMEOUT_S: std::ops::RangeInclusive<u32> = 1..=14_400;
 const PATTERN_GRAMMAR: &str = r"(?x)\A(?:
     \( (?:\?:)?                                            # ( or (?:
   | \|
-  | (?: \\(?:[dswDSW]|[!-/:;=?@\[-^`{-~])                  # an escape
-      | \[ \^? (?:\\(?:[dswDSW]|[!-/:;=?@\[-^`{-~])|[^\[\]\\])+ \]  # a class
+  | (?: \\[!-/:;=?@\[-`{-~]                             # an escaped mark
+      | \[ \^? (?:\\[!-/:;=?@\[-`{-~]|[^\[\]\\])+ \]      # a class
       | \)
       | [^\\\[\](){}*+?|]                                 # any other character
     ) (?: (?:[*+?]|\{[0-9]+(?:,[0-9]*)?\}) \?? )?         # repeated

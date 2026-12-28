@@ -480,7 +480,7 @@ fn symlinks_in(path: &Path) -> Vec<PathBuf> {
 /// Whether `command` says which program it means: a name looked up on `PATH`,
 /// an absolute path, or `./<file>` inside the tool's own directory. `bin/run`
 /// could mean the tool's directory or the workspace, where an agent could put
-/// its own file.
+/// its own file. So could `C:run`, on Windows.
 fn names_a_program(command: &str) -> bool {
     // On Windows a backslash separates folders too.
     if command.contains('\\') {
@@ -488,7 +488,9 @@ fn names_a_program(command: &str) -> bool {
     }
     match command.strip_prefix("./") {
         Some(file) => !file.is_empty() && file.split('/').all(|part| part != ".."),
-        None => command.starts_with('/') || !(command.contains('/') || command.starts_with('.')),
+        None => {
+            command.starts_with('/') || !(command.contains(['/', ':']) || command.starts_with('.'))
+        }
     }
 }
 

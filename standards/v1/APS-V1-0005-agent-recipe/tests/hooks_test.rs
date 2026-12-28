@@ -322,7 +322,8 @@ fn ordinary_patterns_work() {
         ("[0-9a-f]{40}", "0123456789abcdef0123456789abcdef01234567"),
         ("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", "org/repo"),
         ("(?:a|b)+?c", "abc"),
-        (r"\w+(\.\d{1,3})*", "v1.20"),
+        (r"[a-z0-9]+(\.[0-9]{1,3})*", "v1.20"),
+        (r"build\_service", "build_service"),
         (r"[^\]\[]*", "x"),
         ("a{2,}?", "aaa"),
     ] {
@@ -453,6 +454,7 @@ fn contract_rules_and_schema_agree() {
         ("[0-9a-f]{40}", "[0-9", INVALID, false),
         ("[0-9a-f]{40}", "a)|(b", INVALID, false),
         ("[0-9a-f]{40}", "(?=a)a", INVALID, false),
+        ("\"[0-9a-f]{40}\"", r"'\w+'", INVALID, false),
         ("[0-9a-f]{40}", "(?x)a # b", INVALID, false),
         ("[0-9a-f]{40}", "(?i)a", INVALID, false),
         ("[0-9a-f]{40}", "(?P<n>a)", INVALID, false),
@@ -510,6 +512,7 @@ fn a_command_says_which_program_it_means() {
         (r"bin\guard.exe", false),
         (r"./..\guard.exe", false),
         ("123", false),
+        ("'C:guard.exe'", false),
         ("../guard.sh", false),
         ("./../guard.sh", false),
         ("./bin/../../guard.sh", false),
@@ -536,7 +539,7 @@ fn no_pattern_lets_a_flag_through() {
         r#enum: None,
         description: None,
     };
-    let anything = input(r"[\s\S]*");
+    let anything = input("[^~]*");
     assert!(anything.accepts("main"));
     for value in ["", "-f", "--force", "a\nb", "a\u{7f}"] {
         assert!(!anything.accepts(value), "{value:?}");

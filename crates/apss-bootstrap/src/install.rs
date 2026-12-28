@@ -151,11 +151,15 @@ pub fn run(args: InstallArgs) -> i32 {
         }
     }
 
-    if let Err(e) = lockfile::write_lockfile(&lockfile_path, &lockfile) {
-        eprintln!("Failed to write lockfile: {e}");
-        return 1;
+    // With --locked the file already says the same, at most under an ID from
+    // before a promotion, and --locked promises not to touch it.
+    if !args.locked {
+        if let Err(e) = lockfile::write_lockfile(&lockfile_path, &lockfile) {
+            eprintln!("Failed to write lockfile: {e}");
+            return 1;
+        }
+        println!("Updated {LOCKFILE_FILENAME}");
     }
-    println!("Updated {LOCKFILE_FILENAME}");
 
     // 4. Generate build crate
     let build_dir = project_root.join(apss_core::distribution::BUILD_DIR);
@@ -424,6 +428,10 @@ fn read_bundle_manifest(bundle_dir: &Path) -> Result<BundleManifest, String> {
             "invalid bundle schema '{}', expected 'apss.bundle/v1'",
             manifest.schema
         ));
+    }
+    // A bundle made before a promotion still holds the standard it was made from.
+    if let Some(official) = resolution::promoted_standard_id(&manifest.id) {
+        manifest.id = official.to_string();
     }
     manifest.bundle_dir = bundle_dir
         .canonicalize()
