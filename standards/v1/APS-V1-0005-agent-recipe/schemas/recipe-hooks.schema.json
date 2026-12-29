@@ -1,0 +1,296 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AgentParadise/agent-paradise-standards-system/standards/v1/APS-V1-0005-agent-recipe/schemas/recipe-hooks.schema.json",
+  "title": "hooks/hooks.yaml: harness-neutral mechanical hooks for an agent recipe",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "required_capabilities",
+    "hooks"
+  ],
+  "properties": {
+    "schema": {
+      "const": "apss.recipe-hooks/v1"
+    },
+    "required_capabilities": {
+      "description": "A launcher refuses the run when its harness does not provide every one of these.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/capability"
+      }
+    },
+    "hooks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/hook"
+      }
+    }
+  },
+  "$defs": {
+    "capability": {
+      "enum": [
+        "session_start_context",
+        "pre_tool_block",
+        "pre_tool_context",
+        "pre_tool_fail_closed",
+        "post_tool_context",
+        "stop_continue"
+      ]
+    },
+    "hook": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "event",
+        "run",
+        "effect",
+        "on_failure",
+        "timeout_ms"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "event": {
+          "enum": [
+            "session-start",
+            "pre-tool",
+            "post-tool",
+            "stop"
+          ]
+        },
+        "match": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tools"
+          ],
+          "properties": {
+            "tools": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "edit",
+                  "shell",
+                  "mcp"
+                ]
+              }
+            },
+            "paths": {
+              "description": "Globs relative to the workspace. Refused together with shell: a command can write any path.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?!\\.{1,2}(/|$))[^/]+(/(?!\\.{1,2}(/|$))[^/]+)*$"
+              }
+            }
+          },
+          "if": {
+            "required": [
+              "paths"
+            ],
+            "properties": {
+              "paths": {
+                "minItems": 1
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tools": {
+                "not": {
+                  "contains": {
+                    "const": "shell"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "run": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tool"
+          ],
+          "properties": {
+            "tool": {
+              "description": "A tools/<ref>/ directory whose protocol is subprocess.",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,62}$"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "effect": {
+          "description": "block and continue: what a deny verdict does. context: the text in an allow verdict reaches the model.",
+          "enum": [
+            "block",
+            "continue",
+            "context"
+          ]
+        },
+        "on_failure": {
+          "description": "What a crash, timeout, missing binary or malformed verdict does.",
+          "enum": [
+            "deny",
+            "warn"
+          ]
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 600000
+        },
+        "max_continuations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "verify_after_exit": {
+          "description": "The runner repeats the check after the harness exits. That result, not the hook's, is the gate.",
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "pre-tool"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "match"
+            ],
+            "properties": {
+              "effect": {
+                "enum": [
+                  "block",
+                  "context"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "description": "Only a hook that can block may deny when it fails.",
+          "if": {
+            "properties": {
+              "effect": {
+                "const": "context"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "on_failure": {
+                "const": "warn"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "post-tool"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "match"
+            ],
+            "properties": {
+              "effect": {
+                "const": "context"
+              },
+              "on_failure": {
+                "const": "warn"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "session-start"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "match"
+              ]
+            },
+            "properties": {
+              "effect": {
+                "const": "context"
+              },
+              "on_failure": {
+                "const": "warn"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "stop"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "match"
+              ]
+            },
+            "required": [
+              "max_continuations",
+              "verify_after_exit"
+            ],
+            "properties": {
+              "effect": {
+                "const": "continue"
+              },
+              "on_failure": {
+                "const": "warn"
+              },
+              "verify_after_exit": {
+                "const": true
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "max_continuations": false,
+              "verify_after_exit": false
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -67,6 +67,8 @@ pub mod error_codes {
 
     /// An experimental standard is explicitly declared in `apss.yaml`.
     pub const CF_EXPERIMENT_DECLARED: &str = "CF_EXPERIMENT_DECLARED";
+    /// The declared experiment is an official standard now, and resolves to it.
+    pub const CF_EXPERIMENT_PROMOTED: &str = "CF_EXPERIMENT_PROMOTED";
 
     /// A child `apss.yaml` contains a `[workspace]` section.
     pub const CF_WORKSPACE_IN_CHILD: &str = "CF_WORKSPACE_IN_CHILD";
@@ -415,6 +417,18 @@ fn validate_standards(config: &ProjectConfig, path: &Path, diags: &mut Diagnosti
                 )
                 .with_path(path),
             );
+        } else if let Some(official) = crate::resolution::promoted_standard_id(&entry.id) {
+            diags.push(
+                Diagnostic::warning(
+                    error_codes::CF_EXPERIMENT_PROMOTED,
+                    format!(
+                        "'{}' for slug '{slug}' was promoted and resolves to '{official}'",
+                        entry.id
+                    ),
+                )
+                .with_path(path)
+                .with_hint(format!("set `id: {official}`")),
+            );
         } else if entry.id.starts_with("EXP-V1-") {
             diags.push(
                 Diagnostic::warning(
@@ -433,13 +447,15 @@ fn validate_standards(config: &ProjectConfig, path: &Path, diags: &mut Diagnosti
 
         // Check for duplicate IDs (skip if ID is empty  -  already reported above)
         if !entry.id.is_empty() {
-            if let Some(prev_slug) = seen_ids.insert(&entry.id, slug.as_str()) {
+            // An experiment and the standard it became are one standard.
+            let id = crate::resolution::promoted_standard_id(&entry.id).unwrap_or(&entry.id);
+            if let Some(prev_slug) = seen_ids.insert(id, slug.as_str()) {
                 diags.push(
                     Diagnostic::error(
                         error_codes::CF_DUPLICATE_STANDARD_ID,
                         format!(
                             "Standard ID '{}' is declared under both '{}' and '{}'",
-                            entry.id, prev_slug, slug
+                            id, prev_slug, slug
                         ),
                     )
                     .with_path(path)
@@ -716,6 +732,34 @@ standards:
                 .iter()
                 .any(|d| d.code == error_codes::CF_EXPERIMENT_DECLARED)
         );
+    }
+
+    #[test]
+    fn a_promoted_experiment_warns_and_counts_as_the_official_standard() {
+        let temp = tempfile::tempdir().unwrap();
+        let config_path = temp.path().join(CONFIG_FILENAME);
+        let one = r#"
+schema: apss.project/v1
+project:
+  name: test
+  apss_version: v1
+
+standards:
+  legacy-recipe:
+    id: EXP-V1-0005
+    version: ">=0.3.0"
+"#;
+        std::fs::write(&config_path, one).unwrap();
+        let codes =
+            |diags: Diagnostics| -> Vec<String> { diags.iter().map(|d| d.code.clone()).collect() };
+        let found = codes(validate_project_config(&config_path));
+        assert!(found.contains(&error_codes::CF_EXPERIMENT_PROMOTED.to_string()));
+        assert!(!found.contains(&error_codes::CF_DUPLICATE_STANDARD_ID.to_string()));
+
+        let both = format!("{one}  agent-recipe:\n    id: APS-V1-0005\n    version: \">=1.0.0\"\n");
+        std::fs::write(&config_path, both).unwrap();
+        let found = codes(validate_project_config(&config_path));
+        assert!(found.contains(&error_codes::CF_DUPLICATE_STANDARD_ID.to_string()));
     }
 
     #[test]

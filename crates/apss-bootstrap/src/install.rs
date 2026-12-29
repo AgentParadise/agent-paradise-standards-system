@@ -76,6 +76,11 @@ pub fn run(args: InstallArgs) -> i32 {
         eprintln!("\nFix configuration errors before installing.");
         return 1;
     }
+    for warning in diags.iter().filter(|d| {
+        d.code == apss_core::project_config_validation::error_codes::CF_EXPERIMENT_PROMOTED
+    }) {
+        eprintln!("{warning}");
+    }
 
     let project_root = config_path.parent().unwrap_or(Path::new("."));
     let resolved = resolution::resolve_single(project_config, config_path.clone());
@@ -89,10 +94,23 @@ pub fn run(args: InstallArgs) -> i32 {
         },
         None => None,
     };
+    if let Some(bundle) = &bundle_manifest {
+        for standard in resolved.standards.values().filter(|s| s.id == bundle.id) {
+            if !pin_satisfies_req(&bundle.version, &standard.version_req) {
+                eprintln!(
+                    "The bundle holds {} {}, but {CONFIG_FILENAME} asks for {}.",
+                    bundle.id, bundle.version, standard.version_req
+                );
+                return 1;
+            }
+        }
+    }
 
     // 3. Generate/update lockfile
     let lockfile_path = project_root.join(LOCKFILE_FILENAME);
-    let existing_lockfile = lockfile::parse_lockfile(&lockfile_path).ok();
+    let existing_lockfile = lockfile::parse_lockfile(&lockfile_path)
+        .ok()
+        .map(Lockfile::with_promoted_ids);
     let mut lockfile = generate_lockfile(
         &resolved,
         bundle_manifest.as_ref(),
@@ -126,7 +144,7 @@ pub fn run(args: InstallArgs) -> i32 {
         }
 
         let existing = match lockfile::parse_lockfile(&lockfile_path) {
-            Ok(l) => l,
+            Ok(l) => l.with_promoted_ids(),
             Err(e) => {
                 eprintln!("Failed to parse existing lockfile: {e}");
                 return 1;
@@ -144,11 +162,15 @@ pub fn run(args: InstallArgs) -> i32 {
         }
     }
 
-    if let Err(e) = lockfile::write_lockfile(&lockfile_path, &lockfile) {
-        eprintln!("Failed to write lockfile: {e}");
-        return 1;
+    // With --locked the file already says the same, at most under an ID from
+    // before a promotion, and --locked promises not to touch it.
+    if !args.locked {
+        if let Err(e) = lockfile::write_lockfile(&lockfile_path, &lockfile) {
+            eprintln!("Failed to write lockfile: {e}");
+            return 1;
+        }
+        println!("Updated {LOCKFILE_FILENAME}");
     }
-    println!("Updated {LOCKFILE_FILENAME}");
 
     // 4. Generate build crate
     let build_dir = project_root.join(apss_core::distribution::BUILD_DIR);
@@ -418,6 +440,10 @@ fn read_bundle_manifest(bundle_dir: &Path) -> Result<BundleManifest, String> {
             manifest.schema
         ));
     }
+    // A bundle made before a promotion still holds the standard it was made from.
+    if let Some(official) = resolution::promoted_standard_id(&manifest.id) {
+        manifest.id = official.to_string();
+    }
     manifest.bundle_dir = bundle_dir
         .canonicalize()
         .map_err(|error| format!("failed to canonicalize {}: {error}", bundle_dir.display()))?;
@@ -592,6 +618,34 @@ mod tests {
         assert!(block.contains("\"$APSS_BOOTSTRAP\" validate"));
         assert!(block.contains("apss validate"));
         assert!(block.contains("\"$APSS_COMPOSED\" list"));
+    }
+
+    #[test]
+    fn a_pin_from_before_the_promotion_still_holds() {
+        let dir = std::env::temp_dir().join(format!("apss-promoted-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(CONFIG_FILENAME);
+        std::fs::write(
+            &file,
+            "schema: apss.project/v1\nproject:\n  name: t\n  apss_version: v1\nstandards:\n  agent-recipe:\n    id: EXP-V1-0005\n    version: \">=0.3.0\"\n",
+        )
+        .unwrap();
+        let config = config::parse_project_config(&file).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let resolved = resolution::resolve_single(config, "apss.yaml".into());
+        let mut before = generate_lockfile(&resolved, None, None);
+        before.packages[0].id = "EXP-V1-0005".to_string();
+        before.packages[0].version = "0.3.0".to_string();
+        before.packages[0].checksum = "abc".to_string();
+
+        let before = before.with_promoted_ids();
+        let after = generate_lockfile(&resolved, None, Some(&before));
+        assert_eq!(
+            toml::to_string(&after).unwrap(),
+            toml::to_string(&before).unwrap()
+        );
+        assert_eq!(after.packages[0].id, "APS-V1-0005");
+        assert_eq!(after.packages[0].version, "0.3.0");
     }
 
     #[test]

@@ -138,6 +138,17 @@ impl Lockfile {
         self.packages.iter().find(|p| p.id == id)
     }
 
+    /// Give packages of a promoted experiment their official ID. The crate is
+    /// the same, so its pin and checksum still hold.
+    pub fn with_promoted_ids(mut self) -> Self {
+        for package in &mut self.packages {
+            if let Some(official) = crate::resolution::promoted_standard_id(&package.id) {
+                package.id = official.to_string();
+            }
+        }
+        self
+    }
+
     /// Find a locked package by slug.
     pub fn find_by_slug(&self, slug: &str) -> Option<&LockedPackage> {
         self.packages.iter().find(|p| p.slug == slug)

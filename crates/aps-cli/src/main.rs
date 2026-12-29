@@ -1016,7 +1016,7 @@ fn resolve_standard(slug: &str) -> Option<StandardCliInfo> {
             name: documentation::NAME,
             version: documentation::VERSION,
         }),
-        "agent-recipe" | "recipe" | "exp-v1-0005" => Some(StandardCliInfo {
+        "agent-recipe" | "recipe" | "aps-v1-0005" | "exp-v1-0005" => Some(StandardCliInfo {
             id: agent_recipe::ID,
             slug: "agent-recipe",
             name: agent_recipe::NAME,
@@ -1126,9 +1126,9 @@ fn dispatch_documentation(command: &str, args: &[String], verbose: bool) -> Exit
 /// Dispatch agent-recipe commands through the standard's own command handler.
 ///
 /// The recipe-directory validate logic lives in the agent-recipe crate behind
-/// `agent_recipe::cli::AgentRecipeCommandHandler` (EXP-V1-0005). aps-cli
+/// `agent_recipe::cli::AgentRecipeCommandHandler` (APS-V1-0005). aps-cli
 /// delegates here and converts the handler's `i32` exit code into an
-/// `ExitCode`. This experimental standard has no verbose output, so the flag
+/// `ExitCode`. This standard has no verbose output, so the flag
 /// is not threaded through.
 fn dispatch_agent_recipe(command: &str, args: &[String]) -> ExitCode {
     use apss_core::registry::CommandHandler;

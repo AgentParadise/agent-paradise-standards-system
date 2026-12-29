@@ -1,9 +1,14 @@
 # Agent Recipe Standard
 
+> **Promoted.** This experiment is now the official standard
+> [`APS-V1-0005`](../../../standards/v1/APS-V1-0005-agent-recipe/README.md). This directory is frozen at 0.3 and
+> is not built. Use the official standard. An `apss.yaml` that still names `EXP-V1-0005` resolves to it, with a
+> warning.
+
 **ID:** `EXP-V1-0005`
 **Type:** Experiment
 **Slug:** `agent-recipe`
-**Version:** `0.3.0`
+**Version:** `0.3.1`
 
 ⚠️ **EXPERIMENTAL**: This standard is in incubation and may change significantly before promotion.
 

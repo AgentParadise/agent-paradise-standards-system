@@ -1,0 +1,4 @@
+name: reviewer
+from: main
+model:
+  effort: high

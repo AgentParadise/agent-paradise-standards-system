@@ -1,0 +1,37 @@
+schema: apss.recipe-hooks/v1
+required_capabilities:
+  - session_start_context
+  - pre_tool_block
+  - pre_tool_fail_closed
+  - post_tool_context
+  - stop_continue
+hooks:
+  - id: destructive-command-guard
+    event: pre-tool
+    match: {tools: [shell]}
+    run: {tool: command-guard}
+    effect: block
+    on_failure: deny
+    timeout_ms: 5000
+  - id: load-project-context
+    description: Context management that does not depend on the agent reading a skill.
+    event: session-start
+    run: {tool: advisor, args: [context]}
+    effect: context
+    on_failure: warn
+    timeout_ms: 10000
+  - id: format-after-edit
+    event: post-tool
+    match: {tools: [write, edit], paths: ["**/*.rs"]}
+    run: {tool: advisor, args: [format]}
+    effect: context
+    on_failure: warn
+    timeout_ms: 10000
+  - id: green-build-before-done
+    event: stop
+    run: {tool: advisor, args: [green-build]}
+    effect: continue
+    on_failure: warn
+    timeout_ms: 30000
+    max_continuations: 3
+    verify_after_exit: true

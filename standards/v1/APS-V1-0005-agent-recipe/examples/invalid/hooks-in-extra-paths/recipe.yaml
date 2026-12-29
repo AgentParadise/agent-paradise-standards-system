@@ -1,0 +1,4 @@
+name: hooks-in-extra-paths
+version: 0.1.0
+default_agent: main
+extra_paths: [hooks]

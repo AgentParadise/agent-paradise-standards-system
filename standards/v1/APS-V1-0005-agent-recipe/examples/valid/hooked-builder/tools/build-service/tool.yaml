@@ -1,0 +1,30 @@
+name: build-service
+description: Builds a pushed commit on a remote machine.
+command: build-service
+protocol: subprocess
+contract:
+  id: example.build-service
+  version: 1.0.0
+  implementation:
+    version: 0.4.3
+    source_url: https://example.com/build-service
+    commit: 0123456789abcdef0123456789abcdef01234567
+  credential: {ref: build-service, delivery: proxy-injected}
+  timeout_s: 5400
+  operations:
+    - name: verify
+      description: Run one recipe on one commit and wait for its verdict.
+      argv: [verify, "--recipe={recipe}", "{commit}"]
+      input:
+        type: object
+        additionalProperties: false
+        required: [recipe, commit]
+        properties:
+          recipe: {type: string, enum: [check, test]}
+          commit: {type: string, pattern: "[0-9a-f]{40}"}
+      effects: remote-compute
+  exit_codes:
+    - {code: 0, class: pass, retry: never}
+    - {code: 1, class: fail, retry: after-change}
+    - {code: 2, class: refused, retry: after-fix-of-request}
+    - {code: 3, class: no-verdict, retry: inspect-first}
