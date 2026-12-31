@@ -545,7 +545,7 @@ In the same way, `http` and `statuses` are errors in the contract of a `subproce
 4. Send the request only to the base URL it has for `credential.ref`. It MUST NOT follow a redirect: a 3xx is the answer. When it has no base URL for the name, it MUST refuse the call.
 5. Treat a status the contract does not list as class `unknown`, never as `pass`. The same holds for a body that is not exactly one JSON value of any type, for an empty body with any status but 204, for a 204 with a body, and for a request that got no whole answer. A listed 204 without a body has its listed class.
 6. Make each call at most once. It MUST NOT repeat a request by itself.
-7. Hold `timeout_s` as the limit of the whole call, not of one step of it.
+7. Hold `timeout_s` as the limit of the whole call, not of one step of it. The call begins when the consumer receives it from the agent, so any time it waits before the request is sent counts. It ends when the whole answer has arrived. The time that the consumer then needs to judge the answer does not count.
 
 The body of the answer is the tool's result. After a 204 there is none. It is text from outside: see section 14.3.
 
