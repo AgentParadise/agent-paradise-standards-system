@@ -59,7 +59,8 @@ fn operation(name: &str, operation: &Value) -> Operation {
 }
 
 /// A number with a whole binary64 value is an integer, however it is written.
-/// `serde_json` has already rounded a number with a fraction or an exponent.
+/// `serde_json` has already rounded a number with a fraction or an exponent,
+/// correctly because of its feature `float_roundtrip`.
 fn input_value(value: &Value) -> Option<InputValue<'_>> {
     match value {
         Value::String(text) => Some(InputValue::Text(text)),
