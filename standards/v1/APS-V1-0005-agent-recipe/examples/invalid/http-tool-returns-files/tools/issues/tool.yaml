@@ -1,0 +1,44 @@
+name: issues
+description: Searches the issue tracker and comments on an issue.
+protocol: http
+contract:
+  id: example.issues
+  version: 1.0.0
+  implementation: {version: 2.3.0}
+  credential: {ref: issues, delivery: proxy-injected}
+  timeout_s: 30
+  operations:
+    - name: search
+      description: Find open issues that hold a text.
+      http:
+        method: GET
+        path: /v1/issues
+        query: {q: "{text}", limit: "{limit}", state: open}
+      input:
+        type: object
+        additionalProperties: false
+        required: [text, limit]
+        properties:
+          text: {type: string, pattern: ".{1,200}"}
+          limit: {type: string, enum: ["10", "50"]}
+      effects: read-only
+      returns_files: true
+    - name: comment
+      http:
+        method: POST
+        path: "/v1/issues/{id}/comments"
+        json: {body: "{text}"}
+      input:
+        type: object
+        additionalProperties: false
+        required: [id, text]
+        properties:
+          id: {type: string, pattern: "[0-9]{1,10}"}
+          text: {type: string, pattern: ".{1,2000}"}
+      effects: mutating
+  statuses:
+    - {status: 200, class: pass, retry: never}
+    - {status: 201, class: pass, retry: never}
+    - {status: 404, class: fail, retry: after-change}
+    - {status: 422, class: refused, retry: after-fix-of-request}
+    - {status: 429, class: no-verdict, retry: inspect-first}

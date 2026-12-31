@@ -13,6 +13,9 @@ Tests for the Agent Recipe Standard.
   `examples/valid/` (asserting zero errors) and `examples/invalid/` (asserting
   each case emits the error code declared in its `README.md` `# Expect:`
   header), so the shipped examples never drift from the validator's behavior.
+- `tests/hooks_test.rs` and `tests/http_tools_test.rs` change one thing at a
+  time in a valid file, and let both the validator and the shipped JSON Schema
+  judge it.
 - `tests/round_trip_test.rs` is the generate-leg guarantee: it scaffolds a
   recipe with `scaffold_recipe` into a temp directory and asserts
   `validate_recipe_dir` reports zero errors, so the template can never emit a

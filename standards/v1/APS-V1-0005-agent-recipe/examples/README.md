@@ -16,6 +16,8 @@ directory declares the error code it must trigger in its `README.md`
 |---------|--------------|
 | `valid/pr-reviewer/` | A complete, conformant recipe directory: `recipe.yaml`, two agents (`main` with a `claude` harness, a subagent, skills, tools, and an append `system_instructions`; `reviewer` with a `codex` harness), a `SYSTEM.md`, and a bundled `skills/code-review/` package. |
 | `valid/hooked-builder/` | A hook for every event, and a build tool with a contract. |
+| `valid/issue-triager/` | A REST API as a tool, with `protocol: http` and no program. |
+| `valid/page-reviewer/` | A tool that returns pictures, with `returns_files: true`. |
 | `valid/agnostic-agent-recipe-provided-tool/` | An agent for any harness that brings its own tool. |
 | `valid/dual-axis-prompt/` | `SYSTEM.md` and `harness_prompt` combined. |
 
@@ -36,6 +38,23 @@ directory declares the error code it must trigger in its `README.md`
 | `invalid/hook-capability-undeclared/` | `RECIPE_HOOK_CAPABILITY_UNDECLARED` |
 | `invalid/hook-tool-unresolved/` | `RECIPE_HOOK_TOOL_UNRESOLVED` |
 | `invalid/hooks-in-extra-paths/` | `RECIPE_HOOKS_IN_EXTRA_PATHS` |
+| `invalid/http-get-with-json/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/http-json-partial-value/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/http-path-leaves-prefix/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/http-path-names-host/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/http-path-partial-segment/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/http-path-value-with-slash/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/http-query-partial-value/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/http-status-out-of-range/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/http-status-twice/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/http-tool-returns-files/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/http-tool-with-argv/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/http-tool-with-command/` | `RECIPE_INVALID_TOOL_MANIFEST` |
+| `invalid/http-tool-with-exit-codes/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/http-tool-with-headers/` | `RECIPE_MALFORMED_TOOL_MANIFEST` |
+| `invalid/http-tool-with-url/` | `RECIPE_MALFORMED_TOOL_MANIFEST` |
+| `invalid/http-tool-without-credential/` | `RECIPE_MALFORMED_TOOL_MANIFEST` |
+| `invalid/http-tool-without-statuses/` | `RECIPE_MALFORMED_TOOL_MANIFEST` |
 | `invalid/invalid-hook/` | `RECIPE_INVALID_HOOK` |
 | `invalid/invalid-judge-manifest/` | `RECIPE_INVALID_JUDGE_MANIFEST` |
 | `invalid/invalid-skill-ref/` | `RECIPE_INVALID_SKILL_REF` |
@@ -55,6 +74,8 @@ directory declares the error code it must trigger in its `README.md`
 | `invalid/skill-pinned-latest/` | `RECIPE_SKILL_UNPINNED` |
 | `invalid/subagent-widens-mcp/` | `RECIPE_SUBAGENT_WIDENS_MCP` |
 | `invalid/subagent-widens-tools/` | `RECIPE_SUBAGENT_WIDENS_TOOLS` |
+| `invalid/subprocess-tool-with-http/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/subprocess-tool-with-statuses/` | `RECIPE_INVALID_TOOL_CONTRACT` |
 | `invalid/undeclared-root-entry/` | `RECIPE_UNDECLARED_ROOT_ENTRY` |
 | `invalid/unresolved-default-agent/` | `RECIPE_DEFAULT_AGENT_UNRESOLVED` |
 | `invalid/unresolved-subagent/` | `RECIPE_SUBAGENT_UNRESOLVED` |
