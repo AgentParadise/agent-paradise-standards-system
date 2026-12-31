@@ -68,8 +68,26 @@ cargo run -p aps-cli --bin apss-dev -- run agent-recipe validate ./my-recipe
 - [Rationale and Prior Art](docs/04-rationale-and-prior-art.md)
 - [JSON Schemas](schemas/) for `hooks.yaml` and `tool.yaml`
 - [Examples](examples/)
+- [Conformance vectors](fixtures/) for consumers
 - [Tests](tests/)
 - [Agent Skills](agents/skills/)
+
+## From 1.0.0 to 1.1.0
+
+Every valid 1.0.0 recipe stays valid and means the same. Two things changed for those who
+depend on this crate from the git repository (1.0.0 was never published as a crate):
+
+- **Rust types changed at source level.** In `ToolManifest`, `command` and `args` are now
+  `Option`. So are `argv` in `Operation` and `exit_codes` in `ToolContract`. `ToolProtocol`,
+  `ToolManifest`, `ToolContract`, `Operation`, `InputType` and `ToolInput` got new variants or
+  fields and are `#[non_exhaustive]`: read them with serde instead of building them field by
+  field, and give a `match` a last arm that refuses what it does not know.
+- **Two diagnostics changed their code** for a `subprocess` tool that was refused before and still
+  is. An input of type `integer` or `boolean`, and a field that is only known since 1.1.0
+  (`http`, `statuses`, `max_length`, `minimum`, `maximum`), were
+  `RECIPE_MALFORMED_TOOL_MANIFEST`, which stops the loader. Now the recipe loads, and the
+  validator reports `RECIPE_INVALID_TOOL_CONTRACT`. So a consumer MUST validate a recipe, and not
+  only load it.
 
 ## Validation
 

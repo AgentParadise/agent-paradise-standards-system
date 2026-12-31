@@ -439,7 +439,7 @@ contract:
 
 **What a caller MUST do.**
 
-1. Refuse a value that is empty, starts with `-`, or holds a control character, whatever the `pattern` says. `ToolInput::accepts` is the reference check.
+1. Refuse a value that is empty, starts with `-`, or holds a control character (U+0000 to U+001F and U+007F), whatever the `pattern` says. `ToolInput::accepts` is the reference check.
 2. Start `command` with `args` and the filled `argv` directly, never through a shell.
 3. Treat an exit code the contract does not list, and a call that ran out of time, as class `unknown`. It MUST NOT count as `pass`, and MUST NOT be repeated before somebody has looked at what happened.
 
@@ -489,7 +489,7 @@ An `http` tool MUST have a `contract`, and MUST NOT have `command` or `args`. It
 
 | Field | Rule |
 |-------|------|
-| `credential` | REQUIRED. `ref` also names the API. The consumer knows its host. `delivery: none` means that the API needs no secret. |
+| `credential` | REQUIRED. `ref` also names the API: the consumer resolves it to a base URL and, unless `delivery` is `none`, to the secret. See "Where a request goes" below. |
 | `implementation` | `version` is the version of the API the contract was written against. |
 | `operations[].http` | REQUIRED, and takes the place of `argv`, which is an error here. |
 | `operations[].input` | More types, free text, and no inputs at all are possible. See "Inputs" below. |
@@ -502,14 +502,27 @@ In the same way, `http` and `statuses` are errors in the contract of a `subproce
 | Field | Required | Rule |
 |-------|----------|------|
 | `method` | YES | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. |
-| `path` | YES | Starts with one `/`. Each segment is either fixed text made of letters, digits and `. _ ~ ! $ & ' ( ) * + , ; = : @ -`, or one whole `{field}`. No segment is `.`, `..` or empty, except that the path MAY end with `/`. |
+| `path` | YES | Starts with one `/`. Each segment is either fixed text made of ASCII letters, ASCII digits and `. _ ~ ! $ & ' ( ) * + , ; = : @ -`, or one whole `{field}`. No segment is `.`, `..` or empty, except that the path MAY end with `/`. |
 | `query` | NO | Parameters by name. A value is a string: either fixed text without `{` and `}`, or one whole `{field}`. Their order has no meaning. |
 | `json` | NO | The members of one JSON object, sent as the body. A value is such a string, a fixed number, boolean or `null`, or an object or array of such values. Objects and arrays may be nested at most 8 deep, the top-level object included. An error with `GET` and `DELETE`, where a body has no agreed meaning. |
 
 - A name in `query`, and in `json` at any depth, is fixed text, not empty, without braces or control characters.
-- `.nan` and `.inf` are numbers in YAML and not in JSON, so they are errors.
-- `tool.yaml` is read as YAML 1.2: only `true` and `false` are booleans, and `yes`, `no`, `on` and `off` are text. An author SHOULD quote text that another reader could take for something else.
-- **No host and no header can be written.** There is no field for either, and a path cannot start with `//`. Which host a request goes to is the decision of whoever runs the recipe.
+- A fixed number that is written as an integer MUST be from -9007199254740991 to 9007199254740991 (2^53 - 1). Any other fixed number, with a fraction or an exponent, MUST be finite as an IEEE 754 binary64 value. `.nan` and `.inf` are errors. The consumer sends a JSON number that reads back as the same binary64 value, so `1.0` MAY be sent as `1`.
+- **No host and no header can be written.** There is no field for either, and a path cannot start with `//`.
+
+**How values are read.** Plain scalars in `tool.yaml` resolve by the Core Schema of YAML 1.2.
+
+- `true`, `True`, `TRUE`, `false`, `False` and `FALSE` are booleans. An unquoted `yes`, `no`, `on` or `off` is text, in every letter case. `null`, `Null`, `NULL`, `~` and nothing at all are null. `0o17` is 15, `0x1F` is 31 and `.5` is a number.
+- What is quoted is always text. An author SHOULD quote every text that could be read as something else.
+- An author MUST NOT leave these unquoted, because the reference loader does not follow the Core Schema for them, and cannot report them either: a number with a leading zero (`0123` is text for it, and 123 in the Core Schema), a number too large for binary64 (`1e400`, text), a binary number (`0b11`, the number 3) and a signed hexadecimal or octal number (`-0x1`, the number -1), which are both text in the Core Schema. It also cannot tell an integer of 2^128 or more from a number with an exponent.
+- An integer field, such as `minimum`, `maximum`, `max_length`, `status`, `code` or `timeout_s`, holds a YAML integer. `1.0` and `1e0` are errors (`RECIPE_MALFORMED_TOOL_MANIFEST`). A JSON Schema judges only the value and accepts both.
+
+**Where a request goes.** Whoever runs the recipe decides it, not the recipe.
+
+- The consumer holds a base URL for each `credential.ref`: a scheme, a host, optionally a port and optionally a path prefix, and no user, query or fragment. The operation's `path` is appended to the prefix, after a `/` at the end of the prefix is removed: `https://example.com/tracker/` and `/v1/issues` make `https://example.com/tracker/v1/issues`.
+- The consumer MUST use `https`. The one exception is a connection to the consumer's own proxy that does not leave the machine or its private network, when that proxy uses `https` outwards.
+- The secret MUST go to that base URL only. It MUST NOT be shown to the agent, and MUST NOT appear in a result or a record.
+- A request asks for `Accept: application/json`. A body is UTF-8 and has `Content-Type: application/json`. A request without `json` has no body.
 
 **Inputs.** The fields used in `http`, `input.required` and the keys of `input.properties` MUST be the same set, as for `argv`. Here the set MAY be empty: `required: []` and `properties: {}`. An input is one of:
 
@@ -526,10 +539,10 @@ In the same way, `http` and `statuses` are errors in the contract of a `subproce
 
 **What a caller MUST do.** Rule 3 of section 5.3 holds here too, with a status in the place of an exit code. Its rule 1 is replaced by rule 1 here. `ToolInput::accepts_at` is the reference check for rules 1 and 2.
 
-1. Refuse a value that is not of the input's type or not within its bounds. It MUST NOT convert one: the text `"5"` is not an integer. Refuse a string that is empty or holds a control character, whatever the `pattern` says. Only free text (`max_length`) MAY hold line feeds and tabs. A string MAY start with `-`, because no program reads it as an option.
+1. Refuse a call that lacks a declared input or has another one, and a value that is not of the input's type or not within its bounds. It MUST NOT convert one: the text `"5"` is not an integer, and neither is `true`. A JSON number with a whole value is an integer however it is written, so `5.0` is 5. Refuse a string that is empty, is not valid Unicode, or holds a control character, whatever the `pattern` says. The control characters are exactly U+0000 to U+001F and U+007F. Only free text (`max_length`) MAY hold line feeds and tabs. A string MAY start with `-`, because no program reads it as an option.
 2. Refuse a string for a path segment that is `.` or `..`, or holds `/`, `\` or `%`, even though it would be encoded: a server may decode a path before it splits it.
-3. Write every value for its place. In `json`, a whole `{field}` becomes a JSON string, a JSON number or `true`/`false`, by the type of the input. In `path` and `query`, an integer is its shortest decimal form (`-5`, never `+5`, `05` or `5.0`), and a boolean is `true` or `false`. There, all text is UTF-8 with every byte percent-encoded except letters, digits and `- . _ ~`. Parameter names are encoded like values. Fixed text in `path` is sent as it is written.
-4. Send the request only to the host it has for `credential.ref`. It MUST NOT follow a redirect: a 3xx is the answer. When it has no host for the name, it MUST refuse the call.
+3. Write every value for its place. In `json`, a whole `{field}` becomes a JSON string, a JSON number or `true`/`false`, by the type of the input. In `path` and `query`, an integer is its shortest decimal form (`-5`, never `+5`, `05` or `5.0`), and a boolean is `true` or `false`. There, all text is UTF-8 with every byte percent-encoded (`%20`, with upper case digits, and never `+` for a space) except ASCII letters, ASCII digits and `- . _ ~`. Parameter names are encoded like values. Fixed text in `path` is sent as it is written.
+4. Send the request only to the base URL it has for `credential.ref`. It MUST NOT follow a redirect: a 3xx is the answer. When it has no base URL for the name, it MUST refuse the call.
 5. Treat a status the contract does not list as class `unknown`, never as `pass`. The same holds for a body that is not exactly one JSON value of any type, for an empty body with any status but 204, for a 204 with a body, and for a request that got no whole answer. A listed 204 without a body has its listed class.
 6. Make each call at most once. It MUST NOT repeat a request by itself.
 7. Hold `timeout_s` as the limit of the whole call, not of one step of it.
@@ -537,6 +550,8 @@ In the same way, `http` and `statuses` are errors in the contract of a `subproce
 The body of the answer is the tool's result. After a 204 there is none. It is text from outside: see section 14.3.
 
 An `http` tool cannot run as a hook (section 15.1).
+
+This standard's crate checks contracts and input values. It makes no calls. For consumers, `fixtures/http-requests.json` has operations and inputs with the request they make, and `fixtures/http-answers.json` has answers with their class. `fixtures/README.md` describes both.
 
 ### 5.5 Returned Files (`returns_files`)
 
@@ -547,11 +562,33 @@ An operation of a `subprocess` tool MAY state `returns_files: true`. Then the pr
 **What the runtime MUST do.** The runtime is the part of the consumer that starts the tool.
 
 1. Give each call its own new directory. The agent SHOULD NOT be able to write there. For an operation without `returns_files: true` it MUST NOT set the variable, and MUST NOT return files.
-2. Look at the files only after the program has ended, and take only regular files. A link of any kind, a directory or a special file breaks this rule.
-3. Accept only PNG, JPEG, WebM and MP4, and decide the type from the content, not only from the name. A runtime MAY accept fewer. Formats that can hold scripts, such as SVG and HTML, are left out on purpose.
-4. Have a limit for the number of files, the size of one file and the size of all files of a call, and tell its users what they are. This standard does not set the numbers.
-5. Return all files or none. When one file breaks a rule or a limit, it MUST return none, and the result MUST say so. The class of the exit code stays what it is.
-6. Record the name, type, size and SHA-256 digest of each returned file with the call, and give the agent the same four values. The bytes the agent gets MUST match the digest.
+2. Take the files only when nothing can change them any more: after the program and every process it started have ended, or from a place that none of them can write to any more. Then copy them to a place where only the runtime can write, check the copy, and give out exactly the bytes it checked. When the runtime cannot establish this, it MUST return no files.
+3. Take only regular files with exactly one hard link. A symbolic link, a file with another hard link, a directory or a special file breaks this rule. The runtime MUST NOT follow a link to find out.
+4. Accept only the types in the table below, by content and by name: both MUST fit. A runtime MAY accept fewer types and MAY check more. Formats that can hold scripts, such as SVG and HTML, are left out on purpose.
+5. Have a limit for the number of files, the size of one file and the size of all files of a call, and tell its users what they are. This standard does not set the numbers.
+6. Return all files or none. When one file breaks a rule or a limit, it MUST return none.
+7. Record the outcome with the call, and give the agent the same outcome. The bytes the agent gets MUST match the digest.
+
+| Type | Name ends with | Content |
+|------|----------------|---------|
+| `image/png` | `.png` | Starts with the bytes `89 50 4E 47 0D 0A 1A 0A`. |
+| `image/jpeg` | `.jpg` or `.jpeg` | Starts with `FF D8 FF`. |
+| `video/webm` | `.webm` | Starts with `1A 45 DF A3`, and the DocType in this first element is `webm`. |
+| `video/mp4` | `.mp4` | Has `ftyp` as its fifth to eighth byte. |
+
+**The outcome** belongs to the runtime. It stands beside the tool's result, never inside it, because the result is the tool's own JSON. For an operation with `returns_files: true` it is always there, and is one of:
+
+```json
+{"files": [{"name": "home.png", "type": "image/png", "size": 48213, "sha256": "<64 lower case hexadecimal digits>"}]}
+{"refused": "home.png is a symbolic link"}
+```
+
+- `files` MAY be empty: the program returned none. `refused` holds a reason for a person to read.
+- Files are collected whatever the class of the exit code is, because a picture of a failed check is useful. The outcome does not change that class.
+- When the call ran out of time or the program was killed, there are no files, and the outcome is `refused`.
+- A stdout that cannot be read as JSON does not by itself stop the files. What it means for the result is not changed by this section.
+
+This standard's crate collects no files. `fixtures/returned-files.json` has cases for consumers.
 
 How the files get from the runtime to the agent is not part of this standard. Section 14.3 says what they must not be trusted with.
 
