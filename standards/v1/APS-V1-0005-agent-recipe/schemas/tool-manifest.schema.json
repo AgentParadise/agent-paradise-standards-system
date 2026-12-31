@@ -198,19 +198,19 @@
                     }
                   },
                   "json": {
-                    "description": "The members of the JSON object sent as the body.",
+                    "description": "The members of the JSON object sent as the body, nested at most 8 deep.",
                     "type": "object",
                     "propertyNames": {
                       "pattern": "^[^{}\\u0000-\\u001f\\u007f]+$"
                     },
                     "additionalProperties": {
-                      "$ref": "#/$defs/fixed_or_field"
+                      "$ref": "#/$defs/json_value"
                     }
                   }
                 }
               },
               "input": {
-                "description": "A closed JSON Schema object: every property is a pattern-bound or enumerated string. No pattern is trusted to keep flags out: the launcher itself refuses a value that is empty or starts with a dash.",
+                "description": "A closed JSON Schema object. A string is bound by a pattern, an enum or, for an http tool, a max_length. No pattern is trusted to keep flags out of argv: the launcher itself refuses a value that is empty or starts with a dash.",
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
@@ -228,14 +228,12 @@
                   },
                   "required": {
                     "type": "array",
-                    "minItems": 1,
                     "items": {
                       "type": "string"
                     }
                   },
                   "properties": {
                     "type": "object",
-                    "minProperties": 1,
                     "propertyNames": {
                       "pattern": "^[a-z][a-z0-9_]{0,62}$"
                     },
@@ -247,7 +245,11 @@
                       ],
                       "properties": {
                         "type": {
-                          "const": "string"
+                          "enum": [
+                            "string",
+                            "integer",
+                            "boolean"
+                          ]
                         },
                         "description": {
                           "type": "string"
@@ -261,20 +263,78 @@
                           "minItems": 1,
                           "items": {
                             "type": "string",
-                            "pattern": "^[^-\\u0000-\\u001f\\u007f][^\\u0000-\\u001f\\u007f]*$"
+                            "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
                           }
+                        },
+                        "max_length": {
+                          "description": "Free text for a JSON body, counted in Unicode code points.",
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100000
+                        },
+                        "minimum": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "maximum": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
                         }
                       },
                       "oneOf": [
                         {
-                          "required": [
-                            "pattern"
+                          "properties": {
+                            "type": {
+                              "const": "string"
+                            },
+                            "minimum": false,
+                            "maximum": false
+                          },
+                          "oneOf": [
+                            {
+                              "required": [
+                                "pattern"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "enum"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "max_length"
+                              ]
+                            }
                           ]
                         },
                         {
+                          "properties": {
+                            "type": {
+                              "const": "integer"
+                            },
+                            "pattern": false,
+                            "enum": false,
+                            "max_length": false
+                          },
                           "required": [
-                            "enum"
+                            "minimum",
+                            "maximum"
                           ]
+                        },
+                        {
+                          "properties": {
+                            "type": {
+                              "const": "boolean"
+                            },
+                            "pattern": false,
+                            "enum": false,
+                            "max_length": false,
+                            "minimum": false,
+                            "maximum": false
+                          }
                         }
                       ]
                     }
@@ -452,13 +512,57 @@
                     "argv"
                   ],
                   "properties": {
-                    "http": false
+                    "http": false,
+                    "input": {
+                      "properties": {
+                        "required": {
+                          "minItems": 1
+                        },
+                        "properties": {
+                          "minProperties": 1,
+                          "additionalProperties": {
+                            "properties": {
+                              "type": {
+                                "const": "string"
+                              },
+                              "max_length": false,
+                              "enum": {
+                                "items": {
+                                  "pattern": "^[^-]"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
                   }
                 }
               }
             }
           }
         }
+      }
+    },
+    "json_value": {
+      "description": "A text is fixed, or one {field}.",
+      "type": [
+        "null",
+        "boolean",
+        "number",
+        "string",
+        "array",
+        "object"
+      ],
+      "pattern": "^(\\{[a-z][a-z0-9_]{0,62}\\}|[^{}]*)$",
+      "items": {
+        "$ref": "#/$defs/json_value"
+      },
+      "propertyNames": {
+        "pattern": "^[^{}\\u0000-\\u001f\\u007f]+$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/json_value"
       }
     }
   }

@@ -4,7 +4,7 @@
 //! shipped JSON Schema judge it, so neither can drift from the other. A case
 //! names the rule when a JSON Schema cannot express it.
 
-use agent_recipe::contract::{InputType, ToolInput};
+use agent_recipe::contract::ToolInput;
 use agent_recipe::{Capability, HookManifest, load_recipe_dir, validate_recipe_dir};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -62,6 +62,10 @@ fn schema_accepts(name: &str, yaml: &str) -> bool {
 fn change(text: &str, from: &str, to: &str) -> String {
     assert_eq!(text.matches(from).count(), 1, "{from:?} must occur once");
     text.replacen(from, to, 1)
+}
+
+fn input(pattern: &str) -> ToolInput {
+    serde_json::from_value(serde_json::json!({"type": "string", "pattern": pattern})).unwrap()
 }
 
 const GUARD: &str = "schema: apss.recipe-hooks/v1
@@ -312,12 +316,6 @@ fn everything_under_tools_is_a_tool() {
 
 #[test]
 fn ordinary_patterns_work() {
-    let input = |pattern: &str| ToolInput {
-        r#type: InputType::String,
-        pattern: Some(pattern.to_string()),
-        r#enum: None,
-        description: None,
-    };
     for (pattern, value) in [
         ("[0-9a-f]{40}", "0123456789abcdef0123456789abcdef01234567"),
         ("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", "org/repo"),
@@ -536,12 +534,6 @@ fn a_command_says_which_program_it_means() {
 
 #[test]
 fn no_pattern_lets_a_flag_through() {
-    let input = |pattern: &str| ToolInput {
-        r#type: InputType::String,
-        pattern: Some(pattern.to_string()),
-        r#enum: None,
-        description: None,
-    };
     let anything = input("[^~]*");
     assert!(anything.accepts("main"));
     for value in ["", "-f", "--force", "a\nb", "a\u{7f}"] {

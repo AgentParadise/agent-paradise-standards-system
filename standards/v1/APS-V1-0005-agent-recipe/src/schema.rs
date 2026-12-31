@@ -1485,6 +1485,17 @@ where
     Ok(deserialize_rejecting_null(deserializer)?.unwrap_or_default())
 }
 
+/// As [`list_rejecting_null`], for a map.
+pub(crate) fn map_rejecting_null<'de, D, T>(
+    deserializer: D,
+) -> Result<BTreeMap<String, T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(deserialize_rejecting_null(deserializer)?.unwrap_or_default())
+}
+
 fn path_exists(path: &Path) -> Result<bool, RecipeLoadError> {
     path.try_exists().map_err(|source| RecipeLoadError::Io {
         path: path.to_path_buf(),
