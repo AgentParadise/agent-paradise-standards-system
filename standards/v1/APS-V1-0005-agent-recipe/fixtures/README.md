@@ -21,6 +21,9 @@ JSON value and not as text. A case without `body` has no body. `headers` lists w
 section 5.4 asks for, in lower case; the consumer adds its own, such as the
 credential.
 
+Some inputs are numbers that binary64 rounds, such as `5.0000000000000001`. Read the
+file as it is: a tool that rewrites JSON may round them before your code sees them.
+
 ## `http-answers.json` (spec section 5.4)
 
 `statuses` is that of the contract. A case has a `status`, a `body` and the `class`
@@ -42,6 +45,12 @@ file and `call_bytes` of all together. They are small on purpose.
 | `entries` | What is in the directory: `name`, `kind` (`file`, `symlink`, `directory` or `fifo`), and for a file its bytes as `hex` and, unless it is 1, the number of its `hard_links`. |
 | `files` | The outcome when files are returned, possibly none. |
 | `refused` | `true` instead of `files`: the outcome is a refusal, whose text is up to the runtime. |
+
+The cases with `files` assume a runtime that accepts all four types and checks no more
+than the minimum of section 5.5. Most of their files are only the first bytes of a
+picture or a video. A runtime MAY accept fewer types and MAY check more, so when it
+refuses such a case for that reason, this is not a failure. The consumer SHOULD list
+these cases with the reason. A case with `refused` holds for every runtime.
 
 A process that changes a file while the runtime copies it cannot be put into a table.
 A consumer needs its own test for that.

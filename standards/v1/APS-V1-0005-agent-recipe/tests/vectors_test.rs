@@ -58,7 +58,8 @@ fn operation(name: &str, operation: &Value) -> Operation {
     contract.operations.remove(0)
 }
 
-/// A number with a whole value is an integer, however it is written.
+/// A number with a whole binary64 value is an integer, however it is written.
+/// `serde_json` has already rounded a number with a fraction or an exponent.
 fn input_value(value: &Value) -> Option<InputValue<'_>> {
     match value {
         Value::String(text) => Some(InputValue::Text(text)),
@@ -239,14 +240,37 @@ fn the_answers_follow_section_5_4() {
     }
 }
 
+/// Splits an EBML element into its ID, its content and what follows it.
+fn element(bytes: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
+    let width = |rest: &[u8]| Some(rest.first()?.leading_zeros() as usize + 1);
+    let (id, rest) = bytes.split_at_checked(width(bytes)?)?;
+    let (size, rest) = rest.split_at_checked(width(rest)?)?;
+    let marker = 0x80_u8.checked_shr(size.len() as u32 - 1)?;
+    let size = size[1..]
+        .iter()
+        .fold(u64::from(size[0] ^ marker), |n, b| n << 8 | u64::from(*b));
+    let (content, rest) = rest.split_at_checked(usize::try_from(size).ok()?)?;
+    Some((id, content, rest))
+}
+
+/// The DocType in the first element, and nowhere else.
+fn doc_type(bytes: &[u8]) -> Option<&[u8]> {
+    let (_, mut children, _) = element(bytes)?;
+    loop {
+        let (id, content, rest) = element(children)?;
+        if id == b"\x42\x82" {
+            return Some(content);
+        }
+        children = rest;
+    }
+}
+
 fn media_type(name: &str, content: &[u8]) -> Option<&'static str> {
     let found = if content.starts_with(b"\x89PNG\r\n\x1a\n") {
         ("image/png", &["png"][..])
     } else if content.starts_with(b"\xff\xd8\xff") {
         ("image/jpeg", &["jpg", "jpeg"][..])
-    } else if content.starts_with(b"\x1a\x45\xdf\xa3")
-        && content.windows(7).any(|w| w == b"\x42\x82\x84webm")
-    {
+    } else if content.starts_with(b"\x1a\x45\xdf\xa3") && doc_type(content) == Some(b"webm") {
         ("video/webm", &["webm"][..])
     } else if content.get(4..8) == Some(b"ftyp") {
         ("video/mp4", &["mp4"][..])

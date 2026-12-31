@@ -702,7 +702,7 @@ fn plain_scalars() {
     ] {
         assert_eq!(read(text), json!(text), "{text}");
     }
-    // Where this loader leaves the Core Schema. The spec asks authors not to
+    // Where this loader leaves the Core Schema. The spec forbids the author of an http tool to
     // write these, since the loader cannot tell them from quoted text.
     for (scalar, value) in [
         ("0123", json!("0123")),
