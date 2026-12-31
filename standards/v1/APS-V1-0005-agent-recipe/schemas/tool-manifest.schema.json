@@ -5,23 +5,23 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "name",
-    "command"
+    "name"
   ],
   "if": {
-    "required": [
-      "contract"
-    ]
-  },
-  "then": {
     "required": [
       "protocol"
     ],
     "properties": {
       "protocol": {
-        "const": "subprocess"
+        "const": "http"
       }
     }
+  },
+  "then": {
+    "$ref": "#/$defs/http_tool"
+  },
+  "else": {
+    "$ref": "#/$defs/program_tool"
   },
   "properties": {
     "name": {
@@ -53,7 +53,8 @@
     "protocol": {
       "enum": [
         "mcp-stdio",
-        "subprocess"
+        "subprocess",
+        "http"
       ],
       "default": "mcp-stdio"
     },
@@ -65,8 +66,7 @@
         "version",
         "implementation",
         "timeout_s",
-        "operations",
-        "exit_codes"
+        "operations"
       ],
       "properties": {
         "id": {
@@ -130,7 +130,6 @@
             "additionalProperties": false,
             "required": [
               "name",
-              "argv",
               "input",
               "effects"
             ],
@@ -148,6 +147,66 @@
                 "minItems": 1,
                 "items": {
                   "type": "string"
+                }
+              },
+              "http": {
+                "description": "The request to make. No field names a host or a header: both belong to the consumer.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "method",
+                  "path"
+                ],
+                "if": {
+                  "properties": {
+                    "method": {
+                      "enum": [
+                        "GET",
+                        "DELETE"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "json": false
+                  }
+                },
+                "properties": {
+                  "method": {
+                    "enum": [
+                      "GET",
+                      "POST",
+                      "PUT",
+                      "PATCH",
+                      "DELETE"
+                    ]
+                  },
+                  "path": {
+                    "description": "An absolute path. A segment is fixed text or one {field}.",
+                    "type": "string",
+                    "pattern": "^(/|(/(\\{[a-z][a-z0-9_]{0,62}\\}|(?!\\.{1,2}(/|$))[A-Za-z0-9._~!$&'()*+,;=:@-]+))+/?)$"
+                  },
+                  "query": {
+                    "description": "Query parameters by name.",
+                    "type": "object",
+                    "propertyNames": {
+                      "pattern": "^[^{}\\u0000-\\u001f\\u007f]+$"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/$defs/fixed_or_field"
+                    }
+                  },
+                  "json": {
+                    "description": "The members of the JSON object sent as the body.",
+                    "type": "object",
+                    "propertyNames": {
+                      "pattern": "^[^{}\\u0000-\\u001f\\u007f]+$"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/$defs/fixed_or_field"
+                    }
+                  }
                 }
               },
               "input": {
@@ -228,6 +287,11 @@
                   "remote-compute",
                   "mutating"
                 ]
+              },
+              "returns_files": {
+                "description": "Whether the program may also return files (spec 5.5).",
+                "type": "boolean",
+                "default": false
               }
             }
           }
@@ -271,6 +335,46 @@
               }
             }
           }
+        },
+        "statuses": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "class",
+              "retry"
+            ],
+            "properties": {
+              "status": {
+                "type": "integer",
+                "minimum": 200,
+                "maximum": 599
+              },
+              "class": {
+                "enum": [
+                  "pass",
+                  "fail",
+                  "refused",
+                  "no-verdict",
+                  "unknown"
+                ]
+              },
+              "retry": {
+                "enum": [
+                  "never",
+                  "after-change",
+                  "after-fix-of-request",
+                  "inspect-first"
+                ]
+              },
+              "meaning": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     }
@@ -279,6 +383,83 @@
     "semver": {
       "type": "string",
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "fixed_or_field": {
+      "type": "string",
+      "pattern": "^(\\{[a-z][a-z0-9_]{0,62}\\}|[^{}]*)$"
+    },
+    "http_tool": {
+      "description": "An http tool starts no program, and its contract holds requests and statuses.",
+      "required": [
+        "contract"
+      ],
+      "properties": {
+        "command": false,
+        "args": {
+          "maxItems": 0
+        },
+        "contract": {
+          "required": [
+            "credential",
+            "statuses"
+          ],
+          "properties": {
+            "exit_codes": false,
+            "operations": {
+              "items": {
+                "required": [
+                  "http"
+                ],
+                "properties": {
+                  "argv": false,
+                  "returns_files": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "program_tool": {
+      "description": "Only a subprocess tool may have a contract: MCP already describes its tools.",
+      "required": [
+        "command"
+      ],
+      "if": {
+        "required": [
+          "contract"
+        ]
+      },
+      "then": {
+        "required": [
+          "protocol"
+        ],
+        "properties": {
+          "protocol": {
+            "const": "subprocess"
+          },
+          "contract": {
+            "required": [
+              "exit_codes"
+            ],
+            "properties": {
+              "statuses": false,
+              "operations": {
+                "items": {
+                  "required": [
+                    "argv"
+                  ],
+                  "properties": {
+                    "http": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

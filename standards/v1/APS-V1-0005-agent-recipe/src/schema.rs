@@ -215,14 +215,16 @@ pub enum HarnessKind {
 
 /// How a recipe-provided tool (section 5.2) is invoked.
 ///
-/// Both protocols share the same portability guarantee: neither one links a
+/// All protocols share the same portability guarantee: none of them links a
 /// harness API. `McpStdio` (the default) means the tool is spoken to as an
 /// MCP server over stdio, which supplies schema and invocation semantics for
 /// free and is already cross-harness. `Subprocess` is the escape hatch for a
 /// one-file script where a full MCP server is overkill: argv in, JSON on
-/// stdout, a non-zero exit code means failure.
+/// stdout, a non-zero exit code means failure. `Http` has no program: its
+/// contract describes requests that the consumer makes (section 5.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
 pub enum ToolProtocol {
     /// The tool is an MCP server spoken to over stdio.
     #[default]
@@ -230,6 +232,8 @@ pub enum ToolProtocol {
     /// The tool is a plain subprocess: argv in, JSON on stdout, non-zero
     /// exit means failure.
     Subprocess,
+    /// The tool is only a description of HTTP requests.
+    Http,
 }
 
 /// A recipe-provided tool's manifest: `tools/<ref>/tool.yaml`.
@@ -237,10 +241,13 @@ pub enum ToolProtocol {
 /// This standard defines the tool's declaration and invocation contract; it
 /// does NOT execute tools itself, so this crate carries no process-spawning
 /// dependency. See section 5.2 for the portability rule this manifest
-/// exists to support: a recipe-provided tool MUST NOT link a harness API and
-/// MUST be invocable as a subprocess by any conforming consumer.
+/// exists to support: a recipe-provided tool MUST NOT link a harness API.
+///
+/// [`load_recipe_dir`] also checks that the fields a protocol needs are there.
+/// Reading this type with serde alone does not.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ToolManifest {
     /// Tool name. MUST be non-empty. Conventionally matches the `tools/<ref>`
     /// directory name, though resolution keys off the directory, not this
@@ -253,11 +260,17 @@ pub struct ToolManifest {
         deserialize_with = "deserialize_rejecting_null"
     )]
     pub description: Option<String>,
-    /// The executable to invoke. MUST be non-empty. This standard does NOT
+    /// The executable to invoke. MUST be non-empty. Every protocol but `http`
+    /// needs it, and `http` does not allow it. This standard does NOT
     /// validate that the command exists on disk or is executable: a recipe
     /// is a portable artifact that may be validated on a machine that will
     /// never run it.
-    pub command: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_rejecting_null"
+    )]
+    pub command: Option<String>,
     /// Fixed leading arguments passed to `command` on every invocation.
     #[serde(
         default,
@@ -268,14 +281,26 @@ pub struct ToolManifest {
     /// Invocation protocol. Defaults to `mcp-stdio`.
     #[serde(default)]
     pub protocol: ToolProtocol,
-    /// Versioned operations, inputs and exit codes (section 5.3). Only for
-    /// `protocol: subprocess`.
+    /// Versioned operations, inputs and results (section 5.3). Optional for
+    /// `protocol: subprocess`, required for `http`, an error for `mcp-stdio`.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "deserialize_rejecting_null"
     )]
     pub contract: Option<ToolContract>,
+}
+
+impl ToolManifest {
+    /// A field that this tool's protocol needs and the manifest lacks.
+    fn missing(&self) -> Option<&'static str> {
+        let own = if self.protocol == ToolProtocol::Http {
+            self.contract.is_none().then_some("contract")
+        } else {
+            self.command.is_none().then_some("command")
+        };
+        own.or_else(|| self.contract.as_ref()?.missing(self.protocol))
+    }
 }
 
 /// One eval case discovered from `evals/<name>/`. A case is a directory
@@ -1808,8 +1833,12 @@ fn list_tool_manifests(dir: &Path) -> Result<BTreeMap<String, ToolManifest>, Rec
             });
         }
         let content = read_to_string(&manifest_path)?;
-        let manifest: ToolManifest =
-            parse_strictly(&content).map_err(|source| RecipeLoadError::MalformedTool {
+        let manifest = parse_strictly(&content)
+            .and_then(|manifest: ToolManifest| match manifest.missing() {
+                Some(field) => Err(serde::de::Error::custom(format!("missing {field}"))),
+                None => Ok(manifest),
+            })
+            .map_err(|source| RecipeLoadError::MalformedTool {
                 path: manifest_path.clone(),
                 source,
             })?;
