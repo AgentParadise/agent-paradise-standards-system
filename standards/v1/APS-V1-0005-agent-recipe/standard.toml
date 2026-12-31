@@ -4,7 +4,7 @@ schema = "aps.standard/v1"
 id = "APS-V1-0005"
 name = "Agent Recipe Standard"
 slug = "agent-recipe"
-version = "1.0.0"
+version = "1.1.0"
 category = "technical"
 status = "active"
 

@@ -3,7 +3,7 @@
 **ID:** `APS-V1-0005` (until 0.3.0: `EXP-V1-0005`)
 **Type:** Standard
 **Slug:** `agent-recipe`
-**Version:** `1.0.0`
+**Version:** `1.1.0`
 
 A declarative, harness-neutral **directory shape** for an agent recipe: what agent(s) to run
 (harness, model, reasoning effort, skills, system instructions), independent of where or how it
@@ -33,7 +33,7 @@ pr-reviewer/
     reviewer.yaml
   skills/
     code-review/
-  tools/                  # programs the recipe brings, optionally with a contract
+  tools/                  # programs or HTTP requests the recipe brings
   hooks/hooks.yaml        # rules the harness enforces
   SYSTEM.md
 ```
