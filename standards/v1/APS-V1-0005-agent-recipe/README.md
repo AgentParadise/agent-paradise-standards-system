@@ -74,7 +74,8 @@ cargo run -p aps-cli --bin apss-dev -- run agent-recipe validate ./my-recipe
 
 ## From 1.0.0 to 1.1.0
 
-Every valid 1.0.0 recipe stays valid and means the same. Two things changed for those who
+Every valid 1.0.0 recipe stays valid and means the same. The rules for YAML scalars in
+section 5.4 bind `http` tools only, and are advice for all others. Two things changed for those who
 depend on this crate from the git repository (1.0.0 was never published as a crate):
 
 - **Rust types changed at source level.** In `ToolManifest`, `command` and `args` are now
