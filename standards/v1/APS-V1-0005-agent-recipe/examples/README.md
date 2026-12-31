@@ -45,6 +45,7 @@ directory declares the error code it must trigger in its `README.md`
 | `invalid/http-input-with-two-rules/` | `RECIPE_INVALID_TOOL_CONTRACT` |
 | `invalid/http-integer-with-pattern/` | `RECIPE_INVALID_TOOL_CONTRACT` |
 | `invalid/http-integer-without-maximum/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/http-json-integer-too-large/` | `RECIPE_INVALID_TOOL_CONTRACT` |
 | `invalid/http-json-nested-partial-value/` | `RECIPE_INVALID_TOOL_CONTRACT` |
 | `invalid/http-json-partial-value/` | `RECIPE_INVALID_TOOL_CONTRACT` |
 | `invalid/http-json-too-deep/` | `RECIPE_INVALID_TOOL_CONTRACT` |
@@ -54,11 +55,13 @@ directory declares the error code it must trigger in its `README.md`
 | `invalid/http-path-partial-segment/` | `RECIPE_INVALID_TOOL_CONTRACT` |
 | `invalid/http-path-value-with-slash/` | `RECIPE_INVALID_TOOL_CONTRACT` |
 | `invalid/http-query-partial-value/` | `RECIPE_INVALID_TOOL_CONTRACT` |
+| `invalid/http-status-not-an-integer/` | `RECIPE_MALFORMED_TOOL_MANIFEST` |
 | `invalid/http-status-out-of-range/` | `RECIPE_INVALID_TOOL_CONTRACT` |
 | `invalid/http-status-twice/` | `RECIPE_INVALID_TOOL_CONTRACT` |
 | `invalid/http-tool-returns-files/` | `RECIPE_INVALID_TOOL_CONTRACT` |
 | `invalid/http-tool-with-argv/` | `RECIPE_INVALID_TOOL_CONTRACT` |
 | `invalid/http-tool-with-command/` | `RECIPE_INVALID_TOOL_MANIFEST` |
+| `invalid/http-tool-with-empty-args/` | `RECIPE_INVALID_TOOL_MANIFEST` |
 | `invalid/http-tool-with-exit-codes/` | `RECIPE_INVALID_TOOL_CONTRACT` |
 | `invalid/http-tool-with-headers/` | `RECIPE_MALFORMED_TOOL_MANIFEST` |
 | `invalid/http-tool-with-url/` | `RECIPE_MALFORMED_TOOL_MANIFEST` |

@@ -321,7 +321,7 @@ fn validate_loaded_recipe(root: &Path, recipe: &Recipe, diagnostics: &mut Diagno
             );
         }
         let is_http = tool.protocol == ToolProtocol::Http;
-        if is_http && (tool.command.is_some() || !tool.args.is_empty()) {
+        if is_http && (tool.command.is_some() || tool.args.is_some()) {
             diagnostics.push(
                 Diagnostic::error(
                     error_codes::RECIPE_INVALID_TOOL_MANIFEST,

@@ -2,7 +2,10 @@
 //! (section 5.3).
 //!
 //! A contract tells a harness-independent caller which operations a tool has,
-//! what each input may hold, and what each exit code or HTTP status means.
+//! what each input may hold, and what each exit code or HTTP status means. This
+//! crate checks contracts and values. It starts no program, makes no request and
+//! collects no files: those are obligations of the consumer, and `fixtures/` has
+//! cases to test them with.
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -21,7 +24,8 @@ pub const HTTP_STATUS: std::ops::RangeInclusive<u16> = 200..=599;
 /// The largest `max_length` of a free text input, in Unicode code points.
 pub const MAX_LENGTH: u32 = 100_000;
 
-/// The largest integer that every JSON reader keeps exact: 2^53 - 1.
+/// The largest integer that every JSON reader keeps exact: 2^53 - 1. It bounds
+/// integer inputs and the integers written in [`HttpCall::json`].
 pub const MAX_INTEGER: i64 = (1 << 53) - 1;
 
 /// How deep objects and arrays may be nested in [`HttpCall::json`], the
@@ -103,6 +107,7 @@ fn fits_in_path(text: &str) -> bool {
     !matches!(text, "." | "..") && !text.contains(['/', '\\', '%'])
 }
 
+/// The control characters of this standard. U+0080 to U+009F are not among them.
 fn is_control(c: char) -> bool {
     c < '\u{20}' || c == '\u{7f}'
 }
@@ -383,12 +388,22 @@ pub enum JsonValue {
 // `Number` compares a NaN as equal to itself, it only does not say so.
 impl Eq for JsonValue {}
 
+/// Whether every JSON reader gets the same value: an integer within
+/// [`MAX_INTEGER`] of 0, or any other number that is finite as binary64.
+fn is_exact(number: &serde_yaml::Number) -> bool {
+    match (number.as_i64(), number.as_u64()) {
+        (Some(integer), _) => (-MAX_INTEGER..=MAX_INTEGER).contains(&integer),
+        (None, Some(_)) => false,
+        (None, None) => number.as_f64().is_some_and(f64::is_finite),
+    }
+}
+
 /// What [`HttpCall::json`] holds, at any depth.
 #[derive(Default)]
 struct JsonParts<'a> {
     names: Vec<&'a String>,
     texts: Vec<&'a String>,
-    has_no_number: bool,
+    has_inexact_number: bool,
     depth: usize,
 }
 
@@ -406,7 +421,7 @@ impl<'a> JsonParts<'a> {
         match value {
             JsonValue::Null | JsonValue::Boolean(_) => {}
             JsonValue::Number(number) => {
-                self.has_no_number |= number.is_nan() || number.is_infinite();
+                self.has_inexact_number |= !is_exact(number);
             }
             JsonValue::Text(text) => self.texts.push(text),
             JsonValue::Array(values) => {
@@ -545,8 +560,10 @@ impl HttpCall {
                 ));
             }
         }
-        if json.has_no_number {
-            found.push("http.json holds a number that JSON does not have".to_string());
+        if json.has_inexact_number {
+            found.push(format!(
+                "http.json holds an integer beyond {MAX_INTEGER}, or a number that JSON does not have"
+            ));
         }
         if json.depth > JSON_DEPTH {
             found.push(format!("http.json is nested more than {JSON_DEPTH} deep"));

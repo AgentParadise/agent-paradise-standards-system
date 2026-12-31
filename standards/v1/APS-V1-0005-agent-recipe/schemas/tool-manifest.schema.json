@@ -455,9 +455,7 @@
       ],
       "properties": {
         "command": false,
-        "args": {
-          "maxItems": 0
-        },
+        "args": false,
         "contract": {
           "required": [
             "credential",
@@ -545,7 +543,7 @@
       }
     },
     "json_value": {
-      "description": "A text is fixed, or one {field}.",
+      "description": "A text is fixed, or one {field}. An integer is at most 2^53 - 1 away from 0, which a JSON Schema cannot tell apart from a large number with an exponent.",
       "type": [
         "null",
         "boolean",

@@ -272,12 +272,13 @@ pub struct ToolManifest {
     )]
     pub command: Option<String>,
     /// Fixed leading arguments passed to `command` on every invocation.
+    /// `http` does not allow the field, not even an empty list.
     #[serde(
         default,
-        skip_serializing_if = "Vec::is_empty",
-        deserialize_with = "list_rejecting_null"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_rejecting_null"
     )]
-    pub args: Vec<String>,
+    pub args: Option<Vec<String>>,
     /// Invocation protocol. Defaults to `mcp-stdio`.
     #[serde(default)]
     pub protocol: ToolProtocol,

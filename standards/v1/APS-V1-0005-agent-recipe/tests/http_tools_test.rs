@@ -1,10 +1,13 @@
 //! HTTP tools (spec section 5.4) and tools that return files (section 5.5).
 //!
 //! As in `hooks_test.rs`, each case changes one thing in a valid file, and both
-//! the Rust rules and the shipped JSON Schema judge it.
+//! the Rust rules and the shipped JSON Schema judge it. The schema gets what
+//! this crate's YAML reader made of the file. So these tests show that the two
+//! sets of rules agree, and not that another YAML reader sees the same values.
 
 use agent_recipe::contract::{InputValue, Place, ToolInput};
 use agent_recipe::{ToolManifest, ToolProtocol, load_recipe_dir, validate_recipe_dir};
+use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -111,7 +114,16 @@ fn an_http_tool_has_no_program() {
         (with("command: curl"), MANIFEST, true),
         (with("command: \"\""), MANIFEST, true),
         (with("args: [x]"), MANIFEST, true),
+        (with("args: []"), MANIFEST, true),
+        (with("args: null"), MALFORMED, true),
     ]);
+}
+
+#[test]
+fn a_program_may_have_empty_args() {
+    let tool = page_shots();
+    let with = |line: &str| change(&tool, "protocol:", &format!("{line}\nprotocol:"));
+    assert_accepted(&[with("args: []"), with("args: [x]")]);
 }
 
 #[test]
@@ -374,8 +386,11 @@ fn a_leading_dash_is_only_a_danger_in_argv() {
     for place in [Place::Path, Place::Query, Place::Json] {
         assert!(anything.accepts_at(InputValue::Text("-a"), place));
         assert!(listed.accepts_at(InputValue::Text("-a"), place));
-        for value in ["", "a\nb", "a\tb", "a\u{0}", "a\u{7f}"] {
+        for value in ["", "a\nb", "a\tb", "a\u{0}", "a\u{1f}", "a\u{7f}"] {
             assert!(!anything.accepts_at(InputValue::Text(value), place));
+        }
+        for value in [" ", "\u{80}", "\u{85}", "\u{9f}", "\u{a0}"] {
+            assert!(anything.accepts_at(InputValue::Text(value), place));
         }
     }
     for refused in [&anything, &listed] {
@@ -572,7 +587,12 @@ fn json_bodies() {
             "0",
             "-1",
             "1e3",
-            "18446744073709551615",
+            "9007199254740991",
+            "-9007199254740991",
+            "0.1",
+            "1e300",
+            "-1.7976931348623157e308",
+            "9007199254740992.0",
             "true",
             "null",
             "\"\"",
@@ -600,10 +620,18 @@ fn json_bodies() {
         (weight("{\"{title}\": 1}"), CONTRACT, true),
         (weight("[{\"\": 1}]"), CONTRACT, true),
         (weight("[\"{who}\"]"), CONTRACT, false),
+        // Not every JSON reader keeps these.
+        (weight("9007199254740992"), CONTRACT, false),
+        (weight("-9007199254740992"), CONTRACT, false),
+        (weight("[18446744073709551615]"), CONTRACT, false),
         // YAML has these numbers and JSON does not.
         (weight(".nan"), CONTRACT, false),
         (weight("[-.inf]"), CONTRACT, false),
     ]);
+    // The YAML reader itself has no larger integer, up to 2^128. From there on
+    // it reads a number with an exponent, as the spec says.
+    assert_eq!(codes(&weight("18446744073709551616")), [MALFORMED]);
+    assert_accepted(&[weight(&format!("1{}", "0".repeat(39)))]);
     // Only the body is JSON: a query value stays a text.
     assert_refused(&[
         (change(&tool, "\"{closed}\"", "true"), MALFORMED, true),
@@ -616,6 +644,103 @@ fn json_bodies() {
         (json("json: [\"{text}\"]"), MALFORMED, true),
         (json("json: \"{text}\""), MALFORMED, true),
     ]);
+}
+
+/// Spec section 5.4, "How values are read".
+#[test]
+fn plain_scalars() {
+    let read = |scalar: &str| {
+        let tool = change(&tickets(), "weight: 1.5", &format!("weight: {scalar}"));
+        let tool: ToolManifest = serde_yaml::from_str(&tool).unwrap();
+        let create = tool.contract.unwrap().operations.remove(2);
+        let body = serde_json::to_value(create.http.unwrap().json).unwrap();
+        body["settings"]["weight"].clone()
+    };
+    for (scalar, value) in [
+        ("true", json!(true)),
+        ("True", json!(true)),
+        ("TRUE", json!(true)),
+        ("false", json!(false)),
+        ("False", json!(false)),
+        ("FALSE", json!(false)),
+        ("null", json!(null)),
+        ("Null", json!(null)),
+        ("~", json!(null)),
+        ("", json!(null)),
+        ("12", json!(12)),
+        ("+12", json!(12)),
+        ("0o17", json!(15)),
+        ("0x1F", json!(31)),
+        (".5", json!(0.5)),
+        ("5.", json!(5.0)),
+        ("1e3", json!(1000.0)),
+        ("1.5E-1", json!(0.15)),
+    ] {
+        assert_eq!(read(scalar), value, "{scalar}");
+        for quote in ["'", "\""] {
+            let quoted = format!("{quote}{scalar}{quote}");
+            assert_eq!(read(&quoted), json!(scalar), "{quoted}");
+        }
+    }
+    // Text without quotes too.
+    for text in [
+        "yes",
+        "no",
+        "on",
+        "off",
+        "Yes",
+        "NO",
+        "y",
+        "n",
+        "tRUE",
+        "1_000",
+        "12:30:45",
+        "2026-01-31",
+        "0o8",
+        "inf",
+        "nan",
+    ] {
+        assert_eq!(read(text), json!(text), "{text}");
+    }
+    // Where this loader leaves the Core Schema. The spec asks authors not to
+    // write these, since the loader cannot tell them from quoted text.
+    for (scalar, value) in [
+        ("0123", json!("0123")),
+        ("1e400", json!("1e400")),
+        ("0b11", json!(3)),
+        ("-0x1", json!(-1)),
+        ("-0o7", json!(-7)),
+    ] {
+        assert_eq!(read(scalar), value, "{scalar}");
+    }
+}
+
+/// A JSON Schema judges the value, and 1.0 is 1. Rust also sees how it was
+/// written.
+#[test]
+fn an_integer_field_is_a_yaml_integer() {
+    let http = tickets();
+    let program = page_shots();
+    let mut refused = Vec::new();
+    for (tool, from, to) in [
+        (&http, "minimum: -1", ["minimum: -1.0", "minimum: -1e0"]),
+        (&http, "maximum: 5", ["maximum: 5.0", "maximum: 5e0"]),
+        (
+            &http,
+            "max_length: 20000",
+            ["max_length: 2.0", "max_length: 2e4"],
+        ),
+        (&http, "status: 404", ["status: 404.0", "status: 4.04e2"]),
+        (
+            &http,
+            "timeout_s: 30",
+            ["timeout_s: 30.0", "timeout_s: 3e1"],
+        ),
+        (&program, "code: 1", ["code: 1.0", "code: 1e0"]),
+    ] {
+        refused.extend(to.map(|to| (change(tool, from, to), MALFORMED, false)));
+    }
+    assert_refused(&refused);
 }
 
 #[test]
