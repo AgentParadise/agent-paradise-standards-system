@@ -435,7 +435,7 @@ contract:
 
 - `{field}` in `argv` stands for an input. The fields used in `argv`, `input.required` and the keys of `input.properties` MUST be the same set, with at least one member. So there are no optional and no unused arguments.
 - An input MAY be the value of a fixed option (`--recipe={recipe}`) or a whole argument (`{commit}`). It MUST NOT be part of an option's name (`--{recipe}`).
-- Each input is a `string` with exactly one of `pattern` and `enum`. A `pattern` MUST match the whole value. It is a regular expression made only of what common engines read the same way: characters, `.`, `^`, `$`, `|`, groups `(...)` and `(?:...)`, classes `[...]` and `[^...]` with at least one member, a backslash before one of `$ ( ) * + . / ? [ \ ] ^ { | }` or, in a class, before `-`, and the repetitions `* + ? {n} {n,} {n,m}`, each optionally followed by `?`. `^` and `$` MUST NOT be repeated. `.` stands for any character except a line feed. A literal `( ) [ ] { }` MUST be escaped, also a `[` inside a class and a `^` that is a class's first member, and `&&`, `--`, `~~` and `||` MUST NOT appear. Anything else, such as look-ahead, flags or backreferences, is an error. So are `\d`, `\s` and `\w`, because engines disagree about them outside ASCII: write `[0-9]`.
+- Each input is a `string` with exactly one of `pattern` and `enum`. (An `http` tool may use more, see section 5.4.) A `pattern` MUST match the whole value. It is a regular expression made only of what common engines read the same way: characters, `.`, `^`, `$`, `|`, groups `(...)` and `(?:...)`, classes `[...]` and `[^...]` with at least one member, a backslash before one of `$ ( ) * + . / ? [ \ ] ^ { | }` or, in a class, before `-`, and the repetitions `* + ? {n} {n,} {n,m}`, each optionally followed by `?`. `^` and `$` MUST NOT be repeated. `.` stands for any character except a line feed. A literal `( ) [ ] { }` MUST be escaped, also a `[` inside a class and a `^` that is a class's first member, and `&&`, `--`, `~~` and `||` MUST NOT appear. Anything else, such as look-ahead, flags or backreferences, is an error. So are `\d`, `\s` and `\w`, because engines disagree about them outside ASCII: write `[0-9]`.
 
 **What a caller MUST do.**
 
@@ -492,6 +492,7 @@ An `http` tool MUST have a `contract`, and MUST NOT have `command` or `args`. It
 | `credential` | REQUIRED. `ref` also names the API. The consumer knows its host. `delivery: none` means that the API needs no secret. |
 | `implementation` | `version` is the version of the API the contract was written against. |
 | `operations[].http` | REQUIRED, and takes the place of `argv`, which is an error here. |
+| `operations[].input` | More types, free text, and no inputs at all are possible. See "Inputs" below. |
 | `statuses` | REQUIRED, and takes the place of `exit_codes`, which is an error here. At least one, with unique `status` (200 to 599). `class`, `retry` and the optional `meaning` are those of `exit_codes`. |
 
 In the same way, `http` and `statuses` are errors in the contract of a `subprocess` tool.
@@ -502,30 +503,44 @@ In the same way, `http` and `statuses` are errors in the contract of a `subproce
 |-------|----------|------|
 | `method` | YES | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. |
 | `path` | YES | Starts with one `/`. Each segment is either fixed text made of letters, digits and `. _ ~ ! $ & ' ( ) * + , ; = : @ -`, or one whole `{field}`. No segment is `.`, `..` or empty, except that the path MAY end with `/`. |
-| `query` | NO | Parameters by name. Their order has no meaning. |
-| `json` | NO | The members of one JSON object, sent as the body. An error with `GET` and `DELETE`, where a body has no agreed meaning. |
+| `query` | NO | Parameters by name. A value is a string: either fixed text without `{` and `}`, or one whole `{field}`. Their order has no meaning. |
+| `json` | NO | The members of one JSON object, sent as the body. A value is such a string, a fixed number, boolean or `null`, or an object or array of such values. Objects and arrays may be nested at most 8 deep, the top-level object included. An error with `GET` and `DELETE`, where a body has no agreed meaning. |
 
-- A value in `query` or `json` is a string: either fixed text without `{` and `}`, or one whole `{field}`. A name is fixed text, not empty, without braces or control characters.
+- A name in `query`, and in `json` at any depth, is fixed text, not empty, without braces or control characters.
+- `.nan` and `.inf` are numbers in YAML and not in JSON, so they are errors.
+- `tool.yaml` is read as YAML 1.2: only `true` and `false` are booleans, and `yes`, `no`, `on` and `off` are text. An author SHOULD quote text that another reader could take for something else.
 - **No host and no header can be written.** There is no field for either, and a path cannot start with `//`. Which host a request goes to is the decision of whoever runs the recipe.
-- The fields used in `http`, `input.required` and the keys of `input.properties` MUST be the same set, with at least one member, as for `argv`.
-- An `enum` of an input that fills a path segment MUST NOT hold a value that rule 2 below refuses.
 
-**What a caller MUST do.** Rules 1 and 3 of section 5.3 hold here too, with a status in the place of an exit code. Also:
+**Inputs.** The fields used in `http`, `input.required` and the keys of `input.properties` MUST be the same set, as for `argv`. Here the set MAY be empty: `required: []` and `properties: {}`. An input is one of:
 
-1. Encode every value for its place: in `path` and `query` as UTF-8 with every byte percent-encoded except letters, digits and `- . _ ~`, in `json` as a JSON string. Parameter names are encoded like values. Fixed text in `path` is sent as it is written.
-2. Refuse a value for a path segment that is `.` or `..`, or holds `/`, `\` or `%`, even though it would be encoded: a server may decode a path before it splits it. `ToolInput::accepts_in_path` is the reference check.
-3. Send the request only to the host it has for `credential.ref`. It MUST NOT follow a redirect: a 3xx is the answer. When it has no host for the name, it MUST refuse the call.
-4. Treat a status the contract does not list as class `unknown`, never as `pass`. So is any answer whose body is not exactly one JSON object, whatever its status, which includes a 204, and any request that got no whole answer.
-5. Make each call at most once. It MUST NOT repeat a request by itself.
-6. Hold `timeout_s` as the limit of the whole call, not of one step of it.
+| `type` | Bound by | May fill |
+|--------|----------|----------|
+| `string` | `pattern` or `enum`, as in section 5.3 | `path`, `query`, `json` |
+| `string` | `max_length`: free text of at most so many Unicode code points, 1 to 100000 | `json` |
+| `integer` | `minimum` and `maximum`, both REQUIRED, `minimum` not above `maximum`, both from -9007199254740991 to 9007199254740991 (2^53 - 1), which every JSON reader keeps exact | `path`, `query`, `json` |
+| `boolean` | nothing | `query`, `json` |
 
-The body of the answer is the tool's result. It is text from outside: see section 14.3.
+- A string has exactly one of `pattern`, `enum` and `max_length`. These three are errors on the other types, and `minimum` and `maximum` are errors on every type but `integer`.
+- An `enum` of an input that fills a path segment MUST NOT hold a value that rule 2 below refuses. An `enum` value MAY start with `-`.
+- `integer`, `boolean` and `max_length` are errors in the contract of a `subprocess` tool, and it needs at least one input.
+
+**What a caller MUST do.** Rule 3 of section 5.3 holds here too, with a status in the place of an exit code. Its rule 1 is replaced by rule 1 here. `ToolInput::accepts_at` is the reference check for rules 1 and 2.
+
+1. Refuse a value that is not of the input's type or not within its bounds. It MUST NOT convert one: the text `"5"` is not an integer. Refuse a string that is empty or holds a control character, whatever the `pattern` says. Only free text (`max_length`) MAY hold line feeds and tabs. A string MAY start with `-`, because no program reads it as an option.
+2. Refuse a string for a path segment that is `.` or `..`, or holds `/`, `\` or `%`, even though it would be encoded: a server may decode a path before it splits it.
+3. Write every value for its place. In `json`, a whole `{field}` becomes a JSON string, a JSON number or `true`/`false`, by the type of the input. In `path` and `query`, an integer is its shortest decimal form (`-5`, never `+5`, `05` or `5.0`), and a boolean is `true` or `false`. There, all text is UTF-8 with every byte percent-encoded except letters, digits and `- . _ ~`. Parameter names are encoded like values. Fixed text in `path` is sent as it is written.
+4. Send the request only to the host it has for `credential.ref`. It MUST NOT follow a redirect: a 3xx is the answer. When it has no host for the name, it MUST refuse the call.
+5. Treat a status the contract does not list as class `unknown`, never as `pass`. The same holds for a body that is not exactly one JSON value of any type, for an empty body with any status but 204, for a 204 with a body, and for a request that got no whole answer. A listed 204 without a body has its listed class.
+6. Make each call at most once. It MUST NOT repeat a request by itself.
+7. Hold `timeout_s` as the limit of the whole call, not of one step of it.
+
+The body of the answer is the tool's result. After a 204 there is none. It is text from outside: see section 14.3.
 
 An `http` tool cannot run as a hook (section 15.1).
 
 ### 5.5 Returned Files (`returns_files`)
 
-An operation of a `subprocess` tool MAY state `returns_files: true`. Then the program may give the agent files, for example pictures of a page it built, beside its JSON result. The default is `false`. On an `http` tool `true` is an error: its only result is one JSON object.
+An operation of a `subprocess` tool MAY state `returns_files: true`. Then the program may give the agent files, for example pictures of a page it built, beside its JSON result. The default is `false`. On an `http` tool `true` is an error: its only result is one JSON value.
 
 **What the tool does.** It finds the absolute path of an empty directory in the environment variable `APSS_TOOL_FILES`, and writes its files directly there, not into subdirectories. A file name MUST match `[a-z0-9][a-z0-9._-]{0,63}`. Returning no file is not an error.
 
