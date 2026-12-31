@@ -1,6 +1,6 @@
 # APS-V1-0005 - Agent Recipe Directory Standard (Canonical Specification)
 
-**Version**: 1.0.0
+**Version**: 1.1.0
 **Status**: Active
 **Category**: technical
 
@@ -31,6 +31,8 @@ Until 0.3.0 this standard was the experiment `EXP-V1-0005`. Version 0.1.0 define
 - a root entry named `hooks`, until now possible through `extra_paths`, has a fixed meaning (section 15);
 - a harness-agnostic agent can no longer name a tool that Antigravity has built in, such as `view_file`, unless the recipe ships it (section 4.6).
 
+**Version 1.1.0 only adds.** It has tools that are only a description of HTTP requests (`protocol: http`, section 5.4) and operations that return files (`returns_files`, section 5.5). Every recipe that is valid under 1.0.0 is valid under 1.1.0 and means the same. A loader for 1.0.0 refuses a recipe that uses either addition with `RECIPE_MALFORMED_TOOL_MANIFEST`, instead of running it without what it asks for.
+
 ### 1.3 Scope
 
 This standard covers:
@@ -42,7 +44,7 @@ This standard covers:
 - **MCP server policy** - the package-tier and agent-tier `mcp` allowlists and the narrowing rule between them (section 7).
 - **The declaration of eval cases and judges** (`evals/`, `judges/`, `prompts/`) - the recipe's bar for "good", kept separate from any run's evaluation results (section 9).
 - **Hooks** (`hooks/hooks.yaml`) - rules the harness enforces, and the capabilities it must have for that (section 15).
-- **Tool contracts** - the operations, inputs and exit codes of a recipe-provided tool (section 5.3).
+- **Tool contracts** - the operations, inputs and results of a recipe-provided tool (section 5.3), also of one that is only a description of HTTP requests (section 5.4) or returns files (section 5.5).
 - **The canonical loader contract** (`load_recipe_dir`) and its error codes.
 
 This standard does NOT cover:
@@ -51,7 +53,7 @@ This standard does NOT cover:
 - **Task input, input artifacts, credentials, observability, or execution limits.** These are sibling concerns that combine with a recipe to form a larger execution request (a `RunSpec`, informative only, see 1.5).
 - **Skill content or system instruction authoring guidance.** This standard defines how skill references and system instructions are *represented*, not how skills or instructions should be authored.
 - **Per-harness configuration details** (for example, provider-specific API parameters). Those live in harness adapters that consume the recipe, not in the recipe itself.
-- **Tool execution.** `tools` entries are references only (names/identifiers); this standard defines an allowlist contract for them (section 4.6), and what a caller must respect when a tool has a contract (section 5.3) or runs as a hook (section 15), but this crate runs nothing.
+- **Tool execution.** `tools` entries are references only (names/identifiers); this standard defines an allowlist contract for them (section 4.6), and what a caller must respect when a tool has a contract (sections 5.3 to 5.5) or runs as a hook (section 15), but this crate runs nothing.
 - **Eval execution and scoring.** `evals/` and `judges/` (section 9) declare eval cases and judges; this standard defines no scoring model, passing threshold, or execution semantics for how a judge is run or a result recorded - those are consumer concerns. Evaluation *results* are out of scope entirely: a result belongs to a run, not to the recipe (section 4.5).
 
 ### 1.4 Relationship to Other Standards
@@ -362,10 +364,10 @@ Section 4.3 lets an agent omit `harness` and assert harness-agnosticism, and sec
 |-------|------|----------|--------------|
 | `name` | string | YES | Tool name. MUST be non-empty. Conventionally matches `<ref>`, though resolution keys off the directory name, not this field. |
 | `description` | string | NO | Human-readable description. |
-| `command` | string | YES | The executable to invoke: a program name to look up on `PATH`, an absolute path, or `./<file>` for a file in this tool's own directory. It MUST NOT contain a backslash, and a program name MUST NOT contain a colon (`C:run`). Any other relative path is an error, because it could also mean a file in the workspace, where an agent can write. |
-| `args` | array[string] | NO | Fixed leading arguments passed to `command` on every invocation. Defaults to an empty array. |
-| `protocol` | enum string | NO | `mcp-stdio` or `subprocess`. Defaults to `mcp-stdio`. |
-| `contract` | object | NO | Versioned operations, inputs and exit codes. Only with `subprocess`. See section 5.3. |
+| `command` | string | YES, except with `http` | The executable to invoke: a program name to look up on `PATH`, an absolute path, or `./<file>` for a file in this tool's own directory. It MUST NOT contain a backslash, and a program name MUST NOT contain a colon (`C:run`). Any other relative path is an error, because it could also mean a file in the workspace, where an agent can write. An error with `http`. |
+| `args` | array[string] | NO | Fixed leading arguments passed to `command` on every invocation. Defaults to an empty array. An error with `http`. |
+| `protocol` | enum string | NO | `mcp-stdio`, `subprocess` or `http`. Defaults to `mcp-stdio`. |
+| `contract` | object | With `http` | Versioned operations, inputs and results. OPTIONAL with `subprocess` (section 5.3), REQUIRED with `http` (section 5.4), an error with `mcp-stdio`. |
 
 No other fields are permitted; `ToolManifest` uses `#[serde(deny_unknown_fields)]`.
 
@@ -375,7 +377,7 @@ No other fields are permitted; `ToolManifest` uses `#[serde(deny_unknown_fields)
 
 **Resolution.** A `tools` entry `<ref>` is **recipe-provided** when `tools/<ref>/tool.yaml` exists inside the recipe directory and parses as a `ToolManifest`; `Recipe::resolve_tool(ref)` is the single function every consumer of this standard MUST use to answer that question. An entry that does not resolve this way is either harness-builtin (checked against `05-harness-tool-vocabulary.md`, per harness) or simply unresolvable, neither of which this section governs.
 
-**The portability rule.** A recipe-provided tool MUST NOT link a harness API. It MUST be invocable as a subprocess by any conforming consumer. This is precisely what distinguishes `tools/` from an `extensions/`-style directory that imports the harness's own runtime API: an extension of that kind cannot cross harnesses, because its implementation is written against one harness's process. A self-contained script, a compiled binary, or an MCP stdio server can all satisfy this rule, because none of them require the invoking process to *be* a particular harness - they only require a process to invoke them, which every harness has.
+**The portability rule.** A recipe-provided tool MUST NOT link a harness API. It MUST be invocable as a subprocess by any conforming consumer, or be only a description of requests that any conforming consumer can make (`http`). This is precisely what distinguishes `tools/` from an `extensions/`-style directory that imports the harness's own runtime API: an extension of that kind cannot cross harnesses, because its implementation is written against one harness's process. A self-contained script, a compiled binary, or an MCP stdio server can all satisfy this rule, because none of them require the invoking process to *be* a particular harness - they only require a process to invoke them, which every harness has.
 
 **This rule is author-enforced, not machine-checked.** A `tool.yaml` `command` is an opaque string, so a validator cannot decide whether the process it names links a harness API: `command: claude` and `command: ./bin/extract` are indistinguishable to a static check, and any denylist of harness binary names would both miss wrappers and reject legitimate ones. A conforming validator therefore MUST NOT be read as certifying portability of a recipe-provided tool; it certifies only that the manifest is well-formed (section 10.2). Recipe authors are responsible for this rule, and a consumer that needs a stronger guarantee MUST establish it out of band. Note the consequence for section 4.6: because recipe-provided wins on a name collision, an agnostic agent CAN reference a harness-builtin name by shipping a `tools/<name>/tool.yaml`, and `RECIPE_AGNOSTIC_AGENT_USES_BUILTIN_TOOL` will not fire. That is the intended precedence, and it is sound only to the degree the author honors this rule.
 
@@ -383,6 +385,7 @@ No other fields are permitted; `ToolManifest` uses `#[serde(deny_unknown_fields)
 
 - **`mcp-stdio`** (the default): the tool is an MCP server spoken to over stdio. This supplies schema and invocation semantics for free, and is already cross-harness by design, so it needs no further contract from this standard beyond "launch `command` (with `args`) as an MCP stdio server".
 - **`subprocess`**: the escape hatch for a one-file script where a full MCP server is overkill. The contract is argv in, JSON on stdout, and a non-zero exit code means failure. This standard does not further specify the JSON shape; that is a concern for the tool's own `description` and its caller's expectations. A tool whose exit codes and arguments mean more than that declares a contract (section 5.3), and its exit codes then mean what the contract says.
+- **`http`**: no program at all. The contract describes the requests, and the consumer makes them (section 5.4).
 
 **Precedence when a name is ambiguous.** A `tools` entry MAY simultaneously match a harness-builtin name (section 4.6, `05-harness-tool-vocabulary.md`) and a `tools/<ref>/` directory in the same recipe. This is resolved in favor of the recipe: **recipe-provided wins**, because the recipe ships the implementation and therefore knows what the name means. Concretely, this means the harness-agnostic-agent-uses-builtin-tool check (section 4.6, `RECIPE_AGNOSTIC_AGENT_USES_BUILTIN_TOOL`) MUST treat a `tools` entry that resolves under `tools/` as recipe-provided even if the same name is also harness-builtin, and MUST NOT report it as an error on that basis. A validator that checked builtin-ness first and never consulted `tools/` would over-reject; the check MUST consult `tools/` resolution before concluding a name is builtin-only.
 
@@ -390,7 +393,7 @@ No other fields are permitted; `ToolManifest` uses `#[serde(deny_unknown_fields)
 
 ### 5.3 Tool Contracts (`contract`)
 
-A `tool.yaml` with `protocol: subprocess` MAY carry a `contract`. It tells a caller that knows nothing about the tool which operations it has, what each argument may hold, and what each exit code means. `contract` on an `mcp-stdio` tool is an error: MCP already describes its tools.
+A `tool.yaml` with `protocol: subprocess` MAY carry a `contract`, and one with `protocol: http` MUST (section 5.4 says what differs there). It tells a caller that knows nothing about the tool which operations it has, what each argument may hold, and what each exit code means. `contract` on an `mcp-stdio` tool is an error: MCP already describes its tools.
 
 ```yaml
 name: build-service
@@ -428,19 +431,166 @@ contract:
 | `operations` | YES | At least one, with unique names. See below. |
 | `exit_codes` | YES | At least one, with unique `code` (0 to 255). `class` is `pass`, `fail`, `refused`, `no-verdict` or `unknown`. `retry` is `never`, `after-change`, `after-fix-of-request` or `inspect-first`. |
 
-**Operations.** An operation has a `name`, an `argv`, an `input`, and `effects` (`read-only`, `remote-compute` or `mutating`).
+**Operations.** An operation has a `name`, an `argv`, an `input`, and `effects` (`read-only`, `remote-compute` or `mutating`). It MAY have a `description`, and `returns_files` (section 5.5).
 
 - `{field}` in `argv` stands for an input. The fields used in `argv`, `input.required` and the keys of `input.properties` MUST be the same set, with at least one member. So there are no optional and no unused arguments.
 - An input MAY be the value of a fixed option (`--recipe={recipe}`) or a whole argument (`{commit}`). It MUST NOT be part of an option's name (`--{recipe}`).
-- Each input is a `string` with exactly one of `pattern` and `enum`. A `pattern` MUST match the whole value. It is a regular expression made only of what common engines read the same way: characters, `.`, `^`, `$`, `|`, groups `(...)` and `(?:...)`, classes `[...]` and `[^...]` with at least one member, a backslash before one of `$ ( ) * + . / ? [ \ ] ^ { | }` or, in a class, before `-`, and the repetitions `* + ? {n} {n,} {n,m}`, each optionally followed by `?`. `^` and `$` MUST NOT be repeated. `.` stands for any character except a line feed. A literal `( ) [ ] { }` MUST be escaped, also a `[` inside a class and a `^` that is a class's first member, and `&&`, `--`, `~~` and `||` MUST NOT appear. Anything else, such as look-ahead, flags or backreferences, is an error. So are `\d`, `\s` and `\w`, because engines disagree about them outside ASCII: write `[0-9]`.
+- Each input is a `string` with exactly one of `pattern` and `enum`. (An `http` tool may use more, see section 5.4.) A `pattern` MUST match the whole value. It is a regular expression made only of what common engines read the same way: characters, `.`, `^`, `$`, `|`, groups `(...)` and `(?:...)`, classes `[...]` and `[^...]` with at least one member, a backslash before one of `$ ( ) * + . / ? [ \ ] ^ { | }` or, in a class, before `-`, and the repetitions `* + ? {n} {n,} {n,m}`, each optionally followed by `?`. `^` and `$` MUST NOT be repeated. `.` stands for any character except a line feed. A literal `( ) [ ] { }` MUST be escaped, also a `[` inside a class and a `^` that is a class's first member, and `&&`, `--`, `~~` and `||` MUST NOT appear. Anything else, such as look-ahead, flags or backreferences, is an error. So are `\d`, `\s` and `\w`, because engines disagree about them outside ASCII: write `[0-9]`.
 
 **What a caller MUST do.**
 
-1. Refuse a value that is empty, starts with `-`, or holds a control character, whatever the `pattern` says. `ToolInput::accepts` is the reference check.
+1. Refuse a value that is empty, starts with `-`, or holds a control character (U+0000 to U+001F and U+007F), whatever the `pattern` says. `ToolInput::accepts` is the reference check.
 2. Start `command` with `args` and the filled `argv` directly, never through a shell.
 3. Treat an exit code the contract does not list, and a call that ran out of time, as class `unknown`. It MUST NOT count as `pass`, and MUST NOT be repeated before somebody has looked at what happened.
 
 A contract is a declaration. A validator certifies that it is well formed, not that the program honors it.
+
+### 5.4 HTTP Tools (`protocol: http`)
+
+A tool MAY be only a description of requests to a REST API. It has no program, so the recipe ships no wrapper and the consumer starts nothing. The consumer makes the requests.
+
+```yaml
+name: issues
+protocol: http
+contract:
+  id: example.issues
+  version: 1.0.0
+  implementation: {version: 2.3.0}
+  credential: {ref: issues, delivery: proxy-injected}
+  timeout_s: 30
+  operations:
+    - name: search
+      http: {method: GET, path: /v1/issues, query: {q: "{text}", state: open}}
+      input:
+        type: object
+        additionalProperties: false
+        required: [text]
+        properties:
+          text: {type: string, pattern: ".{1,200}"}
+      effects: read-only
+    - name: comment
+      http: {method: POST, path: "/v1/issues/{id}/comments", json: {body: "{text}"}}
+      input:
+        type: object
+        additionalProperties: false
+        required: [id, text]
+        properties:
+          id: {type: string, pattern: "[0-9]{1,10}"}
+          text: {type: string, pattern: ".{1,2000}"}
+      effects: mutating
+  statuses:
+    - {status: 200, class: pass, retry: never}
+    - {status: 201, class: pass, retry: never}
+    - {status: 404, class: fail, retry: after-change}
+    - {status: 429, class: no-verdict, retry: inspect-first}
+```
+
+An `http` tool MUST have a `contract`, and MUST NOT have `command` or `args`. Its contract follows section 5.3 with these differences:
+
+| Field | Rule |
+|-------|------|
+| `credential` | REQUIRED. `ref` also names the API: the consumer resolves it to a base URL and, unless `delivery` is `none`, to the secret. See "Where a request goes" below. |
+| `implementation` | `version` is the version of the API the contract was written against. |
+| `operations[].http` | REQUIRED, and takes the place of `argv`, which is an error here. |
+| `operations[].input` | More types, free text, and no inputs at all are possible. See "Inputs" below. |
+| `statuses` | REQUIRED, and takes the place of `exit_codes`, which is an error here. At least one, with unique `status` (200 to 599). `class`, `retry` and the optional `meaning` are those of `exit_codes`. |
+
+In the same way, `http` and `statuses` are errors in the contract of a `subprocess` tool.
+
+**`http`** has these fields and no others:
+
+| Field | Required | Rule |
+|-------|----------|------|
+| `method` | YES | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. |
+| `path` | YES | Starts with one `/`. Each segment is either fixed text made of ASCII letters, ASCII digits and `. _ ~ ! $ & ' ( ) * + , ; = : @ -`, or one whole `{field}`. No segment is `.`, `..` or empty, except that the path MAY end with `/`. |
+| `query` | NO | Parameters by name. A value is a string: either fixed text without `{` and `}`, or one whole `{field}`. Their order has no meaning. |
+| `json` | NO | The members of one JSON object, sent as the body. A value is such a string, a fixed number, boolean or `null`, or an object or array of such values. Objects and arrays may be nested at most 8 deep, the top-level object included. An error with `GET` and `DELETE`, where a body has no agreed meaning. |
+
+- A name in `query`, and in `json` at any depth, is fixed text, not empty, without braces or control characters.
+- A fixed number that is written as an integer MUST be from -9007199254740991 to 9007199254740991 (2^53 - 1). Any other fixed number, with a fraction or an exponent, MUST be finite as an IEEE 754 binary64 value. `.nan` and `.inf` are errors. The consumer sends a JSON number that reads back as the same binary64 value, so `1.0` MAY be sent as `1`.
+- **No host and no header can be written.** There is no field for either, and a path cannot start with `//`.
+
+**How values are read.** Plain scalars in the `tool.yaml` of an `http` tool resolve by the Core Schema of YAML 1.2. For every other tool this part is advice: an author SHOULD quote what it says to quote, and what a manifest means under 1.0.0 does not change.
+
+- `true`, `True`, `TRUE`, `false`, `False` and `FALSE` are booleans. An unquoted `yes`, `no`, `on` or `off` is text, in every letter case. `null`, `Null`, `NULL`, `~` and nothing at all are null. `0o17` is 15, `0x1F` is 31 and `.5` is a number.
+- What is quoted is always text. An author SHOULD quote every text that could be read as something else.
+- The author of an `http` tool MUST NOT leave these unquoted, because the reference loader does not follow the Core Schema for them, and cannot report them either: a number with a leading zero (`0123` is text for it, and 123 in the Core Schema), a number too large for binary64 (`1e400`, text), a binary number (`0b11`, the number 3) and a signed hexadecimal or octal number (`-0x1`, the number -1), which are both text in the Core Schema. It also cannot tell an integer of 2^128 or more from a number with an exponent.
+- An integer field, such as `minimum`, `maximum`, `max_length`, `status`, `code` or `timeout_s`, holds a YAML integer. `1.0` and `1e0` are errors (`RECIPE_MALFORMED_TOOL_MANIFEST`). A JSON Schema judges only the value and accepts both.
+
+**Where a request goes.** Whoever runs the recipe decides it, not the recipe.
+
+- The consumer holds a base URL for each `credential.ref`: a scheme, a host, optionally a port and optionally a path prefix, and no user, query or fragment. The operation's `path` is appended to the prefix, after a `/` at the end of the prefix is removed: `https://example.com/tracker/` and `/v1/issues` make `https://example.com/tracker/v1/issues`.
+- The consumer MUST use `https`. The one exception is a connection to the consumer's own proxy that does not leave the machine or its private network, when that proxy uses `https` outwards.
+- The secret MUST go to that base URL only. It MUST NOT be shown to the agent, and MUST NOT appear in a result or a record.
+- A request asks for `Accept: application/json`. A body is UTF-8 and has `Content-Type: application/json`. A request without `json` has no body.
+
+**Inputs.** The fields used in `http`, `input.required` and the keys of `input.properties` MUST be the same set, as for `argv`. Here the set MAY be empty: `required: []` and `properties: {}`. An input is one of:
+
+| `type` | Bound by | May fill |
+|--------|----------|----------|
+| `string` | `pattern` or `enum`, as in section 5.3 | `path`, `query`, `json` |
+| `string` | `max_length`: free text of at most so many Unicode code points, 1 to 100000 | `json` |
+| `integer` | `minimum` and `maximum`, both REQUIRED, `minimum` not above `maximum`, both from -9007199254740991 to 9007199254740991 (2^53 - 1), which every JSON reader keeps exact | `path`, `query`, `json` |
+| `boolean` | nothing | `query`, `json` |
+
+- A string has exactly one of `pattern`, `enum` and `max_length`. These three are errors on the other types, and `minimum` and `maximum` are errors on every type but `integer`.
+- An `enum` of an input that fills a path segment MUST NOT hold a value that rule 2 below refuses. An `enum` value MAY start with `-`.
+- `integer`, `boolean` and `max_length` are errors in the contract of a `subprocess` tool, and it needs at least one input.
+
+**What a caller MUST do.** Rule 3 of section 5.3 holds here too, with a status in the place of an exit code. Its rule 1 is replaced by rule 1 here. `ToolInput::accepts_at` is the reference check for rules 1 and 2.
+
+1. Refuse a call that lacks a declared input or has another one, and a value that is not of the input's type or not within its bounds. It MUST NOT convert one: the text `"5"` is not an integer, and neither is `true`. A JSON number with a whole value is an integer however it is written, so `5.0` is 5. Whether a number is whole and within its bounds is decided on its binary64 value, that is after rounding to the nearest value, ties to even, because many JSON readers see nothing else: `5.0000000000000001` is 5, `1e-400` is 0 and `9007199254740990.5` is 9007199254740990. Refuse a string that is empty, is not valid Unicode, or holds a control character, whatever the `pattern` says. The control characters are exactly U+0000 to U+001F and U+007F. Only free text (`max_length`) MAY hold line feeds and tabs. A string MAY start with `-`, because no program reads it as an option.
+2. Refuse a string for a path segment that is `.` or `..`, or holds `/`, `\` or `%`, even though it would be encoded: a server may decode a path before it splits it.
+3. Write every value for its place. In `json`, a whole `{field}` becomes a JSON string, a JSON number or `true`/`false`, by the type of the input. In `path` and `query`, an integer is its shortest decimal form (`-5`, never `+5`, `05` or `5.0`), and a boolean is `true` or `false`. There, all text is UTF-8 with every byte percent-encoded (`%20`, with upper case digits, and never `+` for a space) except ASCII letters, ASCII digits and `- . _ ~`. Parameter names are encoded like values. Fixed text in `path` is sent as it is written.
+4. Send the request only to the base URL it has for `credential.ref`. It MUST NOT follow a redirect: a 3xx is the answer. When it has no base URL for the name, it MUST refuse the call.
+5. Treat a status the contract does not list as class `unknown`, never as `pass`. The same holds for a body that is not exactly one JSON value of any type, for an empty body with any status but 204, for a 204 with a body, and for a request that got no whole answer. A listed 204 without a body has its listed class.
+6. Make each call at most once. It MUST NOT repeat a request by itself.
+7. Hold `timeout_s` as the limit of the whole call, not of one step of it. The call begins when the consumer receives it from the agent, so any time it waits before the request is sent counts. It ends when the whole answer has arrived. The time that the consumer then needs to judge the answer does not count.
+
+The body of the answer is the tool's result. After a 204 there is none. It is text from outside: see section 14.3.
+
+An `http` tool cannot run as a hook (section 15.1).
+
+This standard's crate checks contracts and input values. It makes no calls. For consumers, `fixtures/http-requests.json` has operations and inputs with the request they make, and `fixtures/http-answers.json` has answers with their class. `fixtures/README.md` describes both.
+
+### 5.5 Returned Files (`returns_files`)
+
+An operation of a `subprocess` tool MAY state `returns_files: true`. Then the program may give the agent files, for example pictures of a page it built, beside its JSON result. The default is `false`. On an `http` tool `true` is an error: its only result is one JSON value.
+
+**What the tool does.** It finds the absolute path of an empty directory in the environment variable `APSS_TOOL_FILES`, and writes its files directly there, not into subdirectories. A file name MUST match `[a-z0-9][a-z0-9._-]{0,63}`. Returning no file is not an error.
+
+**What the runtime MUST do.** The runtime is the part of the consumer that starts the tool.
+
+1. Give each call its own new directory. The agent SHOULD NOT be able to write there. For an operation without `returns_files: true` it MUST NOT set the variable, and MUST NOT return files.
+2. Take the files only when nothing can change them any more: after the program and every process it started have ended, or from a place that none of them can write to any more. Then copy them to a place where only the runtime can write, check the copy, and give out exactly the bytes it checked. When the runtime cannot establish this, it MUST return no files.
+3. Take only regular files with exactly one hard link. A symbolic link, a file with another hard link, a directory or a special file breaks this rule. The runtime MUST NOT follow a link to find out.
+4. Accept only the types in the table below, by content and by name: both MUST fit. A runtime MAY accept fewer types and MAY check more. Formats that can hold scripts, such as SVG and HTML, are left out on purpose.
+5. Have a limit for the number of files, the size of one file and the size of all files of a call, and tell its users what they are. This standard does not set the numbers.
+6. Return all files or none. When one file breaks a rule or a limit, it MUST return none.
+7. Record the outcome with the call, and give the agent the same outcome. The bytes the agent gets MUST match the digest.
+
+| Type | Name ends with | Content |
+|------|----------------|---------|
+| `image/png` | `.png` | Starts with the bytes `89 50 4E 47 0D 0A 1A 0A`. |
+| `image/jpeg` | `.jpg` or `.jpeg` | Starts with `FF D8 FF`. |
+| `video/webm` | `.webm` | Starts with `1A 45 DF A3`, and the DocType in this first element is `webm`. |
+| `video/mp4` | `.mp4` | Has `ftyp` as its fifth to eighth byte. |
+
+**The outcome** belongs to the runtime. It stands beside the tool's result, never inside it, because the result is the tool's own JSON. For an operation with `returns_files: true` it is always there, and is one of:
+
+```json
+{"files": [{"name": "home.png", "type": "image/png", "size": 48213, "sha256": "<64 lower case hexadecimal digits>"}]}
+{"refused": "home.png is a symbolic link"}
+```
+
+- `files` MAY be empty: the program returned none. `refused` holds a reason for a person to read.
+- Files are collected whatever the class of the exit code is, because a picture of a failed check is useful. The outcome does not change that class.
+- When the call ran out of time or the program was killed, there are no files, and the outcome is `refused`.
+- A stdout that cannot be read as JSON does not by itself stop the files. What it means for the result is not changed by this section.
+
+This standard's crate collects no files. `fixtures/returned-files.json` has cases for consumers.
+
+How the files get from the runtime to the agent is not part of this standard. Section 14.3 says what they must not be trusted with.
 
 ---
 
@@ -637,7 +787,7 @@ These are emitted by `schema::load_recipe_dir` and surfaced verbatim by `validat
 | `RECIPE_FROM_WIDENS_TOOLS` | A child agent's `tools` is not a subset of its resolved parent's `tools` (section 4.7). Emitted by `schema::resolve_inherited`. |
 | `RECIPE_MCP_FROM_WIDENS_POLICY` | A child agent's `mcp` is not a subset of its resolved parent's `mcp`, checked at this one `from:` link (section 7.3). Emitted by `schema::resolve_inherited`. Distinct from `RECIPE_MCP_AGENT_WIDENS_POLICY` (section 10.2), which checks the fully resolved agent against the package tier. |
 | `RECIPE_FROM_WIDENS_DELEGATION` | A child agent declares `allow_delegation: true` while its resolved parent declares `allow_delegation: false` (section 4.4a, section 4.7). Emitted by `schema::resolve_inherited`. |
-| `RECIPE_MALFORMED_TOOL_MANIFEST` | A `tools/*/tool.yaml` file failed to parse as a `ToolManifest` (missing/extra/invalid fields, or a non-string key). See section 5.2. |
+| `RECIPE_MALFORMED_TOOL_MANIFEST` | A `tools/*/tool.yaml` file failed to parse as a `ToolManifest` (missing/extra/invalid fields, or a non-string key). A field that the tool's `protocol` needs counts as missing. See sections 5.2 to 5.5. |
 | `RECIPE_MALFORMED_EVAL_CASE` | An `evals/<name>/` directory is missing `input.json` or `expected.md`. Reported rather than silently skipped, so an incomplete eval case cannot quietly shrink the bar while the suite still reports green. See section 9.1. |
 | `RECIPE_MALFORMED_JUDGE_MANIFEST` | A `judges/*.yaml` file failed to parse as a `JudgeManifest` (missing/extra/invalid fields, or a non-string key). See section 9.2. |
 | `RECIPE_MISSING_TOOL_MANIFEST` | A direct child of `tools/` has no `tool.yaml`. Reported rather than silently skipped, for the same reason as `RECIPE_MALFORMED_EVAL_CASE`: skipping certifies a structurally incomplete tool package. See section 5.2. |
@@ -664,9 +814,9 @@ These are emitted by `schema::load_recipe_dir` and surfaced verbatim by `validat
 | `RECIPE_EMPTY_INSTRUCTIONS_CONTENT` | An agent's `system_instructions.content` is present but empty/whitespace. |
 | `RECIPE_AGNOSTIC_AGENT_USES_BUILTIN_TOOL` | An agent that omits `harness` lists a `tools` entry that is harness-builtin under some harness and does not resolve as recipe-provided. See section 4.6. A name that resolves under `tools/` MUST NOT trigger this, even if it is also harness-builtin under some harness - recipe-provided wins (section 5.2). |
 | `RECIPE_MCP_AGENT_WIDENS_POLICY` | An agent's fully `from:`-resolved `mcp` policy names a server the package's `mcp` does not permit, or permits a method for a shared server the package does not. See section 7. |
-| `RECIPE_INVALID_TOOL_MANIFEST` | A `tools/<ref>/tool.yaml` parsed successfully but has an empty `name`, or a `command` that is empty or ambiguous. See section 5.2. |
+| `RECIPE_INVALID_TOOL_MANIFEST` | A `tools/<ref>/tool.yaml` parsed successfully but has an empty `name`, a `command` that is empty or ambiguous, or a `command` or `args` although its protocol is `http`. See sections 5.2 and 5.4. |
 | `RECIPE_TOOL_SYMLINK` | Something under `tools/` is a symlink, or cannot be read. See section 5.2. |
-| `RECIPE_INVALID_TOOL_CONTRACT` | A tool's `contract` parsed, but breaks a rule of section 5.3. |
+| `RECIPE_INVALID_TOOL_CONTRACT` | A tool's `contract` parsed, but breaks a rule of sections 5.3 to 5.5, or has a field that its `protocol` does not allow. |
 | `RECIPE_INVALID_HOOK` | `hooks/hooks.yaml` parsed, but breaks a rule of section 15.1 or 15.2. |
 | `RECIPE_HOOK_TOOL_UNRESOLVED` | A hook's `run.tool` is not under `tools/`, or is not a `subprocess` tool. See section 15.1. |
 | `RECIPE_HOOK_CAPABILITY_UNDECLARED` | A hook needs a capability that `required_capabilities` leaves out. See section 15.2. |
@@ -720,8 +870,8 @@ A recipe directory is **compliant** with this standard if:
 - [ ] Every named subagent's resolved `tools` and `mcp` are within the delegating agent's (`RECIPE_SUBAGENT_WIDENS_TOOLS`, `RECIPE_SUBAGENT_WIDENS_MCP`, section 4.4a).
 - [ ] Every `evals/<name>/` directory, if `evals/` is present, contains both `input.json` and `expected.md` (section 9.1).
 - [ ] Every `judges/*.yaml` file, if `judges/` is present, has a non-empty `name` and at least one of `prompt`/`prompt_file` (section 9.2).
-- [ ] Every tool's `command` is a program name, an absolute path or `./<file>`, and nothing under `tools/` is a symlink (section 5.2).
-- [ ] Every tool `contract`, if present, follows section 5.3.
+- [ ] Every tool's `command` is a program name, an absolute path or `./<file>`, or absent for `protocol: http`, and nothing under `tools/` is a symlink (section 5.2).
+- [ ] Every tool `contract`, if present, follows sections 5.3 to 5.5. An `http` tool has one.
 - [ ] `hooks/`, if present, holds only `hooks.yaml`, which follows section 15, runs only `subprocess` tools of this recipe, and names every capability it needs.
 - [ ] No unrecognized fields are present at any nesting level.
 
@@ -764,6 +914,13 @@ Recipe directories MUST NOT contain credentials, tokens, or other secrets. Recip
 ### 14.2 System Instruction Content
 
 `system_instructions.content` (and `SYSTEM.md`) is free-form text that becomes part of an agent's effective system prompt. Consumers SHOULD treat recipe sources with the same trust level as other executable configuration (for example, CI workflow files): a recipe from an untrusted source can materially change agent behavior via `mode: replace` or injected `skills`/`tools`.
+
+### 14.3 What Tools Bring In and Send Out
+
+- **What an API answers is untrusted text, and what a returned file shows is untrusted too.** Both can hold instructions meant for the agent or for a judge. A consumer SHOULD present them as data.
+- **A request can carry data out.** An agent can put what it knows into a search text or a comment, also in an operation with `effects: read-only`. Whoever runs the recipe decides which APIs a `credential.ref` reaches.
+- **A picture or a video cannot be searched for secrets the way text can.** A tool that can see a secret SHOULD NOT return files.
+- **Returned files come from a program that may run an agent's code.** A runtime SHOULD NOT decode them, and whoever shows them SHOULD send a fixed content type and forbid type guessing.
 
 ---
 

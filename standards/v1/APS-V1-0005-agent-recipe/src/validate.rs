@@ -68,7 +68,8 @@ pub mod error_codes {
     /// not. See `schema::mcp_policy_widenings` and section 7.
     pub const RECIPE_MCP_AGENT_WIDENS_POLICY: &str = "RECIPE_MCP_AGENT_WIDENS_POLICY";
     /// A `tools/<ref>/tool.yaml` parsed successfully (well-formed YAML) but
-    /// has an empty `name` or an empty `command`. This standard does NOT
+    /// has an empty `name`, an empty or ambiguous `command`, or a program
+    /// although its protocol is `http`. This standard does NOT
     /// validate that `command` exists on disk or is executable (section
     /// 5.2): a recipe is a portable artifact that may be validated on a
     /// machine that will never run it.
@@ -81,7 +82,7 @@ pub mod error_codes {
     pub const RECIPE_INVALID_JUDGE_MANIFEST: &str = "RECIPE_INVALID_JUDGE_MANIFEST";
     /// A tool package is or contains a symlink (section 5.2).
     pub const RECIPE_TOOL_SYMLINK: &str = "RECIPE_TOOL_SYMLINK";
-    /// A `tool.yaml`'s `contract` parsed, but breaks a rule of section 5.3.
+    /// A `tool.yaml`'s `contract` parsed, but breaks a rule of sections 5.3 to 5.5.
     pub const RECIPE_INVALID_TOOL_CONTRACT: &str = "RECIPE_INVALID_TOOL_CONTRACT";
     /// `hooks/hooks.yaml` parsed, but breaks a rule of section 15.
     pub const RECIPE_INVALID_HOOK: &str = "RECIPE_INVALID_HOOK";
@@ -300,8 +301,8 @@ fn validate_loaded_recipe(root: &Path, recipe: &Recipe, diagnostics: &mut Diagno
     }
 
     // Every gathered `tools/<ref>/tool.yaml` MUST have a non-empty `name`
-    // and `command`, regardless of whether any agent currently references
-    // it (mirrors `RECIPE_EMPTY_AGENT_NAME` validating every agent, not
+    // and, unless it is an `http` tool, a `command`, regardless of whether
+    // any agent currently references it (mirrors `RECIPE_EMPTY_AGENT_NAME` validating every agent, not
     // only the default one). This standard does NOT check that `command`
     // exists on disk or is executable: see
     // `error_codes::RECIPE_INVALID_TOOL_MANIFEST`.
@@ -319,7 +320,20 @@ fn validate_loaded_recipe(root: &Path, recipe: &Recipe, diagnostics: &mut Diagno
                 .with_path(tool_path.clone()),
             );
         }
-        if tool.command.trim().is_empty() {
+        let is_http = tool.protocol == ToolProtocol::Http;
+        if is_http && (tool.command.is_some() || tool.args.is_some()) {
+            diagnostics.push(
+                Diagnostic::error(
+                    error_codes::RECIPE_INVALID_TOOL_MANIFEST,
+                    format!("tool '{tool_ref}' is an http tool with a command or args"),
+                )
+                .with_path(tool_path.clone())
+                .with_hint("an http tool starts no program: remove command and args"),
+            );
+        }
+        // The loader has refused every other tool without a command.
+        let command = tool.command.as_deref().filter(|_| !is_http);
+        if command.is_some_and(|command| command.trim().is_empty()) {
             diagnostics.push(
                 Diagnostic::error(
                     error_codes::RECIPE_INVALID_TOOL_MANIFEST,
@@ -327,11 +341,11 @@ fn validate_loaded_recipe(root: &Path, recipe: &Recipe, diagnostics: &mut Diagno
                 )
                 .with_path(tool_path.clone()),
             );
-        } else if !names_a_program(&tool.command) {
+        } else if let Some(command) = command.filter(|command| !names_a_program(command)) {
             diagnostics.push(
                 Diagnostic::error(
                     error_codes::RECIPE_INVALID_TOOL_MANIFEST,
-                    format!("tool '{tool_ref}' has the ambiguous command '{}'", tool.command),
+                    format!("tool '{tool_ref}' has the ambiguous command '{command}'"),
                 )
                 .with_path(tool_path.clone())
                 .with_hint(
@@ -341,9 +355,10 @@ fn validate_loaded_recipe(root: &Path, recipe: &Recipe, diagnostics: &mut Diagno
         }
         if let Some(contract) = &tool.contract {
             let mut problems = contract.problems();
-            if tool.protocol != ToolProtocol::Subprocess {
-                problems.push("a contract needs protocol: subprocess".to_string());
+            if tool.protocol == ToolProtocol::McpStdio {
+                problems.push("a contract needs protocol: subprocess or http".to_string());
             }
+            problems.extend(contract.misplaced(tool.protocol));
             for problem in problems {
                 diagnostics.push(
                     Diagnostic::error(

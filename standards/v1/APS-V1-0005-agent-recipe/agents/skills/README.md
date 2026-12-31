@@ -26,6 +26,11 @@ An AI agent authoring or reviewing an agent recipe directory (see
    capability it needs. Start from `examples/valid/hooked-builder/`.
 8. Give a tool a `contract` (section 5.3) when its caller has to tell a
    failed result from a run that says nothing.
+   For a REST API, write `protocol: http` (section 5.4) instead of a wrapper
+   script: start from `examples/valid/issue-triager/`, and see
+   `examples/valid/ticket-desk/` for numbers, booleans, nested bodies and
+   free text. For a tool that
+   returns pictures or video, add `returns_files: true` (section 5.5).
 9. Never place credentials, tokens, or other secrets inside a recipe
    directory; recipes are expected to be committed to version control.
 

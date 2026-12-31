@@ -138,4 +138,5 @@ A workspace or executor (living in another repository, for example Plan B's `itm
 
 ---
 
-*Hooks and tool contracts are new in 1.0.0: see sections 15 and 5.3 of the [specification](01_spec.md).*
+*Hooks and tool contracts are new in 1.0.0: see sections 15 and 5.3 of the [specification](01_spec.md).
+HTTP tools and returned files are new in 1.1.0: see sections 5.4 and 5.5.*

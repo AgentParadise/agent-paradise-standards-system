@@ -1,0 +1,65 @@
+name: tickets
+description: Creates, moves and closes tickets, and says whether the service works.
+protocol: http
+contract:
+  id: example.tickets
+  version: 1.0.0
+  implementation: {version: 4.1.0}
+  credential: {ref: tickets, delivery: proxy-injected}
+  timeout_s: 30
+  operations:
+    - name: service-status
+      http: {method: GET, path: /v1/status}
+      input: {type: object, additionalProperties: false, required: [], properties: {}}
+      effects: read-only
+    - name: list
+      http:
+        method: GET
+        path: "/v1/boards/{board}/tickets"
+        query: {page: "{page}", closed: "{closed}"}
+      input:
+        type: object
+        additionalProperties: false
+        required: [board, page, closed]
+        properties:
+          board: {type: string, enum: [web, api]}
+          page: {type: integer, minimum: 1, maximum: 1000}
+          closed: {type: boolean}
+      effects: read-only
+    - name: create
+      http:
+        method: POST
+        path: /v1/tickets
+        json:
+          title: "{title}"
+          body: "{body}"
+          assignee: null
+          settings:
+            priority: "{priority}"
+            notify: "{notify}"
+            weight: 1.5
+          labels: [from-agent, {name: triage, pinned: false}]
+      input:
+        type: object
+        additionalProperties: false
+        required: [title, body, priority, notify]
+        properties:
+          title: {type: string, pattern: ".{1,200}"}
+          body: {type: string, max_length: 20000}
+          priority: {type: integer, minimum: -1, maximum: 5, pattern: "[0-9]"}
+          notify: {type: boolean}
+      effects: mutating
+    - name: close
+      http: {method: DELETE, path: "/v1/tickets/{number}"}
+      input:
+        type: object
+        additionalProperties: false
+        required: [number]
+        properties:
+          number: {type: integer, minimum: 1, maximum: 9007199254740991}
+      effects: mutating
+  statuses:
+    - {status: 200, class: pass, retry: never}
+    - {status: 201, class: pass, retry: never}
+    - {status: 204, class: pass, retry: never, meaning: The ticket is closed.}
+    - {status: 404, class: fail, retry: after-change}

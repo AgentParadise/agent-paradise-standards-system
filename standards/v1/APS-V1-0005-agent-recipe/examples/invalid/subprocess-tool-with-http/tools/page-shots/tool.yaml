@@ -1,0 +1,24 @@
+name: page-shots
+description: Opens a page of the project in a browser and takes pictures of it.
+command: page-shots
+protocol: subprocess
+contract:
+  id: example.page-shots
+  version: 1.0.0
+  implementation: {version: 0.2.0}
+  timeout_s: 300
+  operations:
+    - name: shoot
+      argv: [shoot, "--page={page}"]
+      input:
+        type: object
+        additionalProperties: false
+        required: [page]
+        properties:
+          page: {type: string, pattern: "[a-z0-9-]{1,64}"}
+      http: {method: GET, path: "/v1/pages/{page}"}
+      effects: read-only
+      returns_files: true
+  exit_codes:
+    - {code: 0, class: pass, retry: never}
+    - {code: 1, class: fail, retry: after-change}
