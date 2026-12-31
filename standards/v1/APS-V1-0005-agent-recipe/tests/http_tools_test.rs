@@ -3,7 +3,7 @@
 //! As in `hooks_test.rs`, each case changes one thing in a valid file, and both
 //! the Rust rules and the shipped JSON Schema judge it.
 
-use agent_recipe::contract::ToolInput;
+use agent_recipe::contract::{InputValue, Place, ToolInput};
 use agent_recipe::{ToolManifest, ToolProtocol, load_recipe_dir, validate_recipe_dir};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -19,6 +19,13 @@ fn package(rel: &str) -> PathBuf {
 fn issues() -> String {
     fs::read_to_string(package(
         "examples/valid/issue-triager/tools/issues/tool.yaml",
+    ))
+    .unwrap()
+}
+
+fn tickets() -> String {
+    fs::read_to_string(package(
+        "examples/valid/ticket-desk/tools/tickets/tool.yaml",
     ))
     .unwrap()
 }
@@ -73,6 +80,10 @@ fn change(text: &str, from: &str, to: &str) -> String {
 /// Everything from `from` on is replaced.
 fn change_rest(text: &str, from: &str, to: &str) -> String {
     format!("{}{to}", text.split_once(from).unwrap().0)
+}
+
+fn input(yaml: &str) -> ToolInput {
+    serde_yaml::from_str(yaml).unwrap()
 }
 
 /// The tool, the only code it must get, and whether the schema refuses it too.
@@ -289,8 +300,6 @@ fn a_value_is_one_whole_input_or_fixed_text() {
         (query("state: null"), MALFORMED, true),
         (json("{body: \"Note: {text}\"}"), CONTRACT, true),
         (json("{body: \"{text}\", \"{id}\": x}"), CONTRACT, true),
-        (json("{body: \"{text}\", n: 1}"), MALFORMED, true),
-        (json("{body: {inner: \"{text}\"}}"), MALFORMED, true),
         (json("null"), MALFORMED, true),
         // An input nobody uses, and a use of an input nobody declares.
         (json("{body: x}"), CONTRACT, false),
@@ -332,21 +341,18 @@ fn statuses() {
 
 #[test]
 fn a_path_value_stays_in_its_segment() {
-    let input = |pattern: &str| -> ToolInput {
-        serde_yaml::from_str(&format!("{{type: string, pattern: '{pattern}'}}")).unwrap()
-    };
-    let anything = input(".*");
-    for value in ["..a", "a b", "é", "a?b#c", "42"] {
-        assert!(anything.accepts_in_path(value), "{value:?}");
+    let anything = input("{type: string, pattern: '.*'}");
+    let accepts = |value, place| anything.accepts_at(InputValue::Text(value), place);
+    for value in ["..a", "a b", "é", "a?b#c", "42", "-a"] {
+        assert!(accepts(value, Place::Path), "{value:?}");
     }
     for value in [".", "..", "a/b", r"a\b", "%2e%2e", "50%"] {
-        assert!(anything.accepts(value), "{value:?}");
-        assert!(!anything.accepts_in_path(value), "{value:?}");
+        assert!(accepts(value, Place::Query), "{value:?}");
+        assert!(accepts(value, Place::Json), "{value:?}");
+        assert!(!accepts(value, Place::Path), "{value:?}");
     }
-    for value in ["", "-a", "a\nb"] {
-        assert!(!anything.accepts_in_path(value), "{value:?}");
-    }
-    assert!(!input("[0-9]+").accepts_in_path("a"));
+    let digits = input("{type: string, pattern: '[0-9]+'}");
+    assert!(!digits.accepts_at(InputValue::Text("a"), Place::Path));
 
     let tool = issues();
     let id = |value: &str| {
@@ -359,6 +365,312 @@ fn a_path_value_stays_in_its_segment() {
     assert_refused(&["..", "a/b", r"a\b", "%41"].map(|value| (id(value), CONTRACT, false)));
     // Outside a path the same value is fine.
     assert_accepted(&[id("a"), change(&tool, "\"50\"", "\"a/b\"")]);
+}
+
+#[test]
+fn a_leading_dash_is_only_a_danger_in_argv() {
+    let anything = input("{type: string, pattern: '.*'}");
+    let listed = input("{type: string, enum: [-a]}");
+    for place in [Place::Path, Place::Query, Place::Json] {
+        assert!(anything.accepts_at(InputValue::Text("-a"), place));
+        assert!(listed.accepts_at(InputValue::Text("-a"), place));
+        for value in ["", "a\nb", "a\tb", "a\u{0}", "a\u{7f}"] {
+            assert!(!anything.accepts_at(InputValue::Text(value), place));
+        }
+    }
+    for refused in [&anything, &listed] {
+        assert!(!refused.accepts("-a"));
+        assert!(!refused.accepts_at(InputValue::Text("-a"), Place::Argv));
+    }
+
+    let http = tickets();
+    let program = page_shots();
+    let in_http = |to: &str| change(&http, "enum: [web, api]", to);
+    let in_argv = |to: &str| change(&program, "pattern: \"[a-z0-9-]{1,64}\"", to);
+    assert_accepted(&[in_http("enum: [-web, --api]"), in_argv("enum: [a-b]")]);
+    assert_refused(&[
+        (in_http("enum: [\"\"]"), CONTRACT, true),
+        (in_http("enum: []"), CONTRACT, true),
+        (in_http("enum: [\"a\\nb\"]"), CONTRACT, true),
+        (in_argv("enum: [-a]"), CONTRACT, true),
+    ]);
+}
+
+#[test]
+fn integers() {
+    let tool = tickets();
+    let range = |to: &str| change(&tool, "minimum: -1, maximum: 5", to);
+    assert_accepted(&[
+        range("minimum: 5, maximum: 5"),
+        range("minimum: -9007199254740991, maximum: 9007199254740991"),
+    ]);
+    assert_refused(&[
+        (range("minimum: 1"), CONTRACT, true),
+        (range("maximum: 1"), CONTRACT, true),
+        (range("description: any"), CONTRACT, true),
+        (range("minimum: 2, maximum: 1"), CONTRACT, false),
+        (
+            range("minimum: -9007199254740992, maximum: 5"),
+            CONTRACT,
+            true,
+        ),
+        (
+            range("minimum: 0, maximum: 9007199254740992"),
+            CONTRACT,
+            true,
+        ),
+        (range("minimum: 0.5, maximum: 5"), MALFORMED, true),
+        (range("minimum: null, maximum: 5"), MALFORMED, true),
+        (range("minimum: 0, maximum: 5, pattern: a"), CONTRACT, true),
+        (range("minimum: 0, maximum: 5, enum: [a]"), CONTRACT, true),
+        (
+            range("minimum: 0, maximum: 5, max_length: 1"),
+            CONTRACT,
+            true,
+        ),
+    ]);
+
+    let number = input("{type: integer, minimum: -1, maximum: 5}");
+    for place in [Place::Path, Place::Query, Place::Json] {
+        assert!(number.accepts_at(InputValue::Integer(-1), place));
+        assert!(number.accepts_at(InputValue::Integer(5), place));
+        assert!(!number.accepts_at(InputValue::Integer(-2), place));
+        assert!(!number.accepts_at(InputValue::Integer(6), place));
+        // A caller does not guess: text is not a number.
+        assert!(!number.accepts_at(InputValue::Text("5"), place));
+        assert!(!number.accepts_at(InputValue::Boolean(true), place));
+    }
+    assert!(!number.accepts_at(InputValue::Integer(1), Place::Argv));
+    assert!(!number.accepts("1"));
+}
+
+#[test]
+fn booleans() {
+    let tool = tickets();
+    let boolean = |to: &str| change(&tool, "closed: {type: boolean}", to);
+    assert_refused(&[
+        (
+            boolean("closed: {type: boolean, enum: [\"true\"]}"),
+            CONTRACT,
+            true,
+        ),
+        (
+            boolean("closed: {type: boolean, pattern: a}"),
+            CONTRACT,
+            true,
+        ),
+        (
+            boolean("closed: {type: boolean, max_length: 5}"),
+            CONTRACT,
+            true,
+        ),
+        (
+            boolean("closed: {type: boolean, minimum: 0}"),
+            CONTRACT,
+            true,
+        ),
+        (
+            boolean("closed: {type: boolean, maximum: 1}"),
+            CONTRACT,
+            true,
+        ),
+        (boolean("closed: {type: number}"), MALFORMED, true),
+        (
+            change(
+                &tool,
+                "board: {type: string, enum: [web, api]}",
+                "board: {type: boolean}",
+            ),
+            CONTRACT,
+            false,
+        ),
+    ]);
+    let yes = input("{type: boolean}");
+    assert!(yes.accepts_at(InputValue::Boolean(true), Place::Query));
+    assert!(yes.accepts_at(InputValue::Boolean(false), Place::Json));
+    assert!(!yes.accepts_at(InputValue::Boolean(true), Place::Path));
+    assert!(!yes.accepts_at(InputValue::Boolean(true), Place::Argv));
+    assert!(!yes.accepts_at(InputValue::Text("true"), Place::Json));
+}
+
+#[test]
+fn free_text() {
+    let tool = tickets();
+    let body = |to: &str| change(&tool, "body: {type: string, max_length: 20000}", to);
+    let board = |to: &str| change(&tool, "board: {type: string, enum: [web, api]}", to);
+    let page = |to: &str| {
+        change(
+            &tool,
+            "page: {type: integer, minimum: 1, maximum: 1000}",
+            to,
+        )
+    };
+    assert_accepted(&[
+        body("body: {type: string, max_length: 1}"),
+        body("body: {type: string, max_length: 100000}"),
+    ]);
+    assert_refused(&[
+        (body("body: {type: string, max_length: 0}"), CONTRACT, true),
+        (
+            body("body: {type: string, max_length: 100001}"),
+            CONTRACT,
+            true,
+        ),
+        (
+            body("body: {type: string, max_length: -1}"),
+            MALFORMED,
+            true,
+        ),
+        (
+            body("body: {type: string, max_length: null}"),
+            MALFORMED,
+            true,
+        ),
+        (body("body: {type: string}"), CONTRACT, true),
+        (
+            body("body: {type: string, max_length: 9, enum: [a]}"),
+            CONTRACT,
+            true,
+        ),
+        (
+            body("body: {type: string, max_length: 9, pattern: a}"),
+            CONTRACT,
+            true,
+        ),
+        (
+            body("body: {type: string, max_length: 9, minimum: 1}"),
+            CONTRACT,
+            true,
+        ),
+        (
+            board("board: {type: string, max_length: 9}"),
+            CONTRACT,
+            false,
+        ),
+        (page("page: {type: string, max_length: 9}"), CONTRACT, false),
+    ]);
+
+    let text = input("{type: string, max_length: 3}");
+    let accepts = |value, place| text.accepts_at(InputValue::Text(value), place);
+    for value in ["-", "a\nb", "\t", "äöü", "😀😀😀"] {
+        assert!(accepts(value, Place::Json), "{value:?}");
+    }
+    for value in ["", "abcd", "a\r\n", "\u{0}", "\u{1b}", "\u{7f}"] {
+        assert!(!accepts(value, Place::Json), "{value:?}");
+    }
+    for place in [Place::Argv, Place::Path, Place::Query] {
+        assert!(!accepts("a", place), "{place:?}");
+    }
+}
+
+#[test]
+fn json_bodies() {
+    let tool = tickets();
+    let weight = |to: &str| change(&tool, "weight: 1.5", &format!("weight: {to}"));
+    assert_accepted(
+        &[
+            "0",
+            "-1",
+            "1e3",
+            "18446744073709551615",
+            "true",
+            "null",
+            "\"\"",
+            "[]",
+            "{}",
+            "[[[[[[1]]]]]]",
+            "{a: {b: {c: {d: {e: {f: 1}}}}}}",
+            "[\"{title}\", {again: \"{notify}\"}]",
+        ]
+        .map(weight),
+    );
+    // `json` and `settings` are the first two levels.
+    assert_refused(
+        &[
+            "[[[[[[[1]]]]]]]",
+            "[[[[[[{}]]]]]]",
+            "{a: {b: {c: {d: {e: {f: []}}}}}}",
+        ]
+        .map(|to| (weight(to), CONTRACT, false)),
+    );
+    assert_refused(&[
+        (weight("\"x {title}\""), CONTRACT, true),
+        (weight("[\"x {title}\"]"), CONTRACT, true),
+        (weight("{a: [\"{\"]}"), CONTRACT, true),
+        (weight("{\"{title}\": 1}"), CONTRACT, true),
+        (weight("[{\"\": 1}]"), CONTRACT, true),
+        (weight("[\"{who}\"]"), CONTRACT, false),
+        // YAML has these numbers and JSON does not.
+        (weight(".nan"), CONTRACT, false),
+        (weight("[-.inf]"), CONTRACT, false),
+    ]);
+    // Only the body is JSON: a query value stays a text.
+    assert_refused(&[
+        (change(&tool, "\"{closed}\"", "true"), MALFORMED, true),
+        (change(&tool, "\"{closed}\"", "[a]"), MALFORMED, true),
+    ]);
+    // The top level stays an object.
+    let http = issues();
+    let json = |to: &str| change(&http, "json: {body: \"{text}\"}", to);
+    assert_refused(&[
+        (json("json: [\"{text}\"]"), MALFORMED, true),
+        (json("json: \"{text}\""), MALFORMED, true),
+    ]);
+}
+
+#[test]
+fn only_a_request_may_have_no_inputs() {
+    let http = tickets();
+    let none = "input: {type: object, additionalProperties: false, required: [], properties: {}}";
+    let empty = |to: &str| change(&http, none, to);
+    assert_refused(&[
+        (
+            empty(
+                "input: {type: object, additionalProperties: false, required: [a], properties: {}}",
+            ),
+            CONTRACT,
+            false,
+        ),
+        (
+            empty(
+                "input: {type: object, additionalProperties: false, required: [], properties: null}",
+            ),
+            MALFORMED,
+            true,
+        ),
+        (
+            empty(
+                "input: {type: object, additionalProperties: false, required: null, properties: {}}",
+            ),
+            MALFORMED,
+            true,
+        ),
+        (empty("description: none"), MALFORMED, true),
+    ]);
+
+    let program = page_shots();
+    let start = program.find("      input:").unwrap();
+    let end = program.find("      effects:").unwrap();
+    let mut without = program.clone();
+    without.replace_range(start..end, &format!("      {none}\n"));
+    let without = change(&without, ", \"--page={page}\"", "");
+    assert_refused(&[(without, CONTRACT, true)]);
+}
+
+#[test]
+fn a_program_gets_only_bounded_strings() {
+    let tool = page_shots();
+    let page = |to: &str| change(&tool, "{type: string, pattern: \"[a-z0-9-]{1,64}\"}", to);
+    assert_refused(
+        &[
+            "{type: integer, minimum: 1, maximum: 2}",
+            "{type: boolean}",
+            "{type: string, max_length: 5}",
+            "{type: string, pattern: a, max_length: 5}",
+            "{type: string, pattern: a, minimum: 5}",
+        ]
+        .map(|to| (page(to), CONTRACT, true)),
+    );
 }
 
 #[test]
@@ -403,10 +715,11 @@ hooks:
 }
 
 #[test]
-fn both_examples_survive_a_round_trip() {
+fn the_examples_survive_a_round_trip() {
     let schema = schema();
     for (example, name, protocol) in [
         ("issue-triager", "issues", ToolProtocol::Http),
+        ("ticket-desk", "tickets", ToolProtocol::Http),
         ("page-reviewer", "page-shots", ToolProtocol::Subprocess),
     ] {
         let recipe = load_recipe_dir(&package("examples/valid").join(example)).unwrap();
